@@ -33,6 +33,11 @@ import {
   mergeDraft,
   orderableLines,
   adoptDraft,
+  moveDraft,
+  movesToNext,
+  isRemoved,
+  unmoveDraft,
+  type DraftMove,
   NEXT_DRAFT_ID,
   rolloverTarget,
   restartUpcoming,
@@ -329,6 +334,101 @@ export async function restartPeriod(hid: string, day: RestartDay, now = Date.now
     if (rekey) for (const ref of moves) tx.update(ref, { periodId: rekey.to });
     tx.update(hRef, { currentPeriodId: newId });
     return { kind: "restarted", periodId: newId, carried: carry.length };
+  });
+}
+
+// ---------- move to the next period (M31, R3.5, R7.21)
+
+export type MoveResult =
+  | { kind: "moved"; meals: number; lines: number; undo: () => Promise<"undone" | "changed"> }
+  | { kind: "nothing" | "offline" | "changed" };
+
+/**
+ * Move to next period: this period's still-planned meals and eating out (`movesToNext`; leftovers stay) get the next
+ * period's ID, as a restart re-keys them (R3.1), so its list, budget and coverage include them now. With `list` (the
+ * Grocery page), the current draft's lines go to the next draft too (core `moveDraft`). One transaction, re-checked
+ * inside it; "changed" when the current period changed meanwhile. Needs a connection, like the rollover. The result's
+ * `undo` puts the meals and lines back (the banner's Undo).
+ */
+export async function moveToNextPeriod(hid: string, opts: { list?: boolean } = {}): Promise<MoveResult> {
+  if (!isOnline()) return { kind: "offline" };
+  const hRef = doc(db, "households", hid);
+  const h = (await getDoc(hRef)).data() as HouseholdDoc | undefined;
+  const curId = h?.currentPeriodId;
+  if (!h || !curId) return { kind: "changed" };
+  const pRef = doc(db, "households", hid, "periods", curId);
+  const candidates = await plannedCandidates(hid, curId);
+  return runTransaction(db, async (tx): Promise<MoveResult> => {
+    // ---- reads
+    const hd = (await tx.get(hRef)).data() as HouseholdDoc | undefined;
+    const cur = (await tx.get(pRef)).data() as StoredPeriod | undefined;
+    if (!hd || hd.currentPeriodId !== curId || !cur) return { kind: "changed" };
+    const up = upcomingPeriod({ endMs: cur.end.toMillis() }, hd.periodDays, hd.timezone);
+    const refs: DocumentReference[] = [];
+    for (const id of candidates) {
+      const ref = doc(db, "households", hid, "planItems", id);
+      const it = (await tx.get(ref)).data() as StoredPlanItem | undefined;
+      if (it && it.periodId === curId && movesToNext(it)) refs.push(ref);
+    }
+    const curDraft = opts.list ? ((await tx.get(draftRef(hid))).data() as StoredList | undefined) : undefined;
+    const nextDraft = opts.list ? ((await tx.get(draftRef(hid, NEXT_DRAFT_ID))).data() as StoredList | undefined) : undefined;
+    const draftLines = curDraft && curDraft.periodId === curId ? Object.values(curDraft.items ?? {}) : [];
+    // Lines taken off with their × (M17) move too, still off; the count is what the list shows.
+    const lines = draftLines.filter((it) => !isRemoved(it)).length;
+    if (!refs.length && !draftLines.length) return { kind: "nothing" };
+    // ---- writes
+    for (const ref of refs) tx.update(ref, { periodId: up.id });
+    let move: DraftMove | null = null;
+    if (draftLines.length && curDraft) {
+      const stale = !!nextDraft && nextDraft.periodId !== up.id;
+      const r = moveDraft(curDraft, nextDraft, { nextStartMs: up.startMs, stale });
+      move = r.move;
+      tx.set(draftRef(hid, NEXT_DRAFT_ID), {
+        periodId: up.id,
+        status: "draft",
+        createdAt: nextDraft?.createdAt ?? serverTimestamp(),
+        items: r.nextItems,
+        ...(Object.keys(r.nextDismissed).length ? { dismissedStaples: r.nextDismissed } : {}),
+      });
+      tx.update(draftRef(hid), { items: {}, dismissedStaples: r.currentDismissed });
+    }
+    const itemIds = refs.map((r) => r.id);
+    return { kind: "moved", meals: refs.length, lines, undo: () => undoMove(hid, curId, up.id, itemIds, move) };
+  });
+}
+
+/** Undo of `moveToNextPeriod`: the meals still in the next period go back, and the lines as they were at the move. */
+async function undoMove(hid: string, curId: string, upId: string, itemIds: readonly string[], move: DraftMove | null): Promise<"undone" | "changed"> {
+  const hRef = doc(db, "households", hid);
+  return runTransaction(db, async (tx) => {
+    const hd = (await tx.get(hRef)).data() as HouseholdDoc | undefined;
+    if (hd?.currentPeriodId !== curId) return "changed";
+    const back: DocumentReference[] = [];
+    for (const id of itemIds) {
+      const ref = doc(db, "households", hid, "planItems", id);
+      const it = (await tx.get(ref)).data() as StoredPlanItem | undefined;
+      if (it && it.periodId === upId && it.status === "planned") back.push(ref);
+    }
+    const curSnap = move ? await tx.get(draftRef(hid)) : null;
+    const nextSnap = move ? await tx.get(draftRef(hid, NEXT_DRAFT_ID)) : null;
+    for (const ref of back) tx.update(ref, { periodId: curId });
+    if (move) {
+      const u = unmoveDraft(move);
+      const cur: unknown[] = [];
+      for (const [id, it] of Object.entries(u.currentItems)) cur.push(new FieldPath("items", id), it);
+      for (const [id, until] of Object.entries(u.currentDismissed)) cur.push(new FieldPath("dismissedStaples", id), until ?? deleteField());
+      if (curSnap?.exists() && cur.length) {
+        const [f, v, ...rest] = cur as [FieldPath, unknown, ...unknown[]];
+        tx.update(draftRef(hid), f, v, ...rest);
+      }
+      const next: unknown[] = [];
+      for (const [id, it] of Object.entries(u.nextItems)) next.push(new FieldPath("items", id), it ?? deleteField());
+      if (nextSnap?.exists() && next.length) {
+        const [f, v, ...rest] = next as [FieldPath, unknown, ...unknown[]];
+        tx.update(draftRef(hid, NEXT_DRAFT_ID), f, v, ...rest);
+      }
+    }
+    return "undone";
   });
 }
 

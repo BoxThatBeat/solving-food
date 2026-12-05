@@ -19,3 +19,12 @@ const twMerge = extendTailwindMerge({
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
+
+/**
+ * A number typed in a box (R12.3, M31): blank (or only spaces) is 0, a comma works as the decimal point, and anything
+ * else that isn't a number is NaN. Boxes keep their own text, so a person can always delete the number in them.
+ */
+export function numberOrZero(text: string): number {
+  const t = text.trim().replace(",", ".");
+  return t === "" ? 0 : Number(t);
+}

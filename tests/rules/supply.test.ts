@@ -82,6 +82,9 @@ describe("commands (§6, validCommand)", () => {
     await assertSucceeds(setDoc(doc(dbAs(ALICE), "households/h-alice/commands/c2n"), cmd("finishCooking", { cookEventId: "e11", recipes: [{ recipeId: "r", servingsMultiplier: 1 }], servings: 4, substitutions: [{ ingredientId: "garlic", withIngredientId: "garlic-powder", amount: 0.8 }], stepNotes: [{ recipeId: "r", step: 1, text: "Hotter pan" }] })));
     await assertSucceeds(setDoc(doc(dbAs(ALICE), "households/h-alice/commands/c3"), cmd("submitReview", { cookEventId: "e1", ratings: [], used: [], leftoverPortions: 2 })));
     // M25: a receive prefilled from a receipt carries paid prices, extras and the receipt's total.
+    // M31 (R8.19): the real expiry date of a lot.
+    await assertSucceeds(setDoc(doc(dbAs(ALICE), "households/h-alice/commands/c5"), cmd("learnExpiry", { supplyId: "rice", lotId: "l1", until: Date.now() + 86_400_000 })));
+    await assertFails(setDoc(doc(dbAs(ALICE), "households/h-alice/commands/c6"), cmd("learnExpiry", { supplyId: "rice", lotId: "l1", until: 1, days: 9 })));
     await assertSucceeds(setDoc(doc(dbAs(ALICE), "households/h-alice/commands/c4"), cmd("receiveGroceries", { listId: "l1", items: [{ itemId: "rice", ingredientId: "rice", amount: 500, paidCents: 499 }, { itemId: "receipt-1", ingredientId: "rice", amount: 1, extra: true, name: "RICE" }], receipt: { totalCents: 998 } })));
   });
   it("refuses another uid, a non-pending status, unknown types, extra payload keys, extra fields, or a client time", async () => {

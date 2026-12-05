@@ -26,7 +26,7 @@ export interface LedgerLot {
   expiryExtendedToMs?: number | null;
 }
 
-export type TxKind = "purchase" | "cook" | "correction" | "discard" | "freeze" | "thaw" | "leftover" | "eaten" | "extendExpiry" | "merge";
+export type TxKind = "purchase" | "cook" | "correction" | "discard" | "freeze" | "thaw" | "leftover" | "eaten" | "extendExpiry" | "merge" | "shelfLife";
 
 export interface LedgerTx {
   delta: number;
@@ -198,7 +198,7 @@ export function applyCorrection(lots: readonly LedgerLot[], target: number, nowM
   return { lots: out, txs: [{ delta: diff, kind: "correction", lotId: lot.lotId, ...(note ? { note } : {}) }] };
 }
 
-/** Throws away some or all of one lot (R8.8, R8.9; "Threw it out" on an expired lot, R8.15). */
+/** Uses up or throws away some or all of one lot (R8.8, R8.9; "Used / threw out", R8.15; M31: one action for both). */
 export function discardLot(lots: readonly LedgerLot[], lotId: string, amount?: number, note?: string): LedgerResult {
   const out = clone(lots);
   const lot = out.find((l) => l.lotId === lotId);

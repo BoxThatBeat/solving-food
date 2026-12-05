@@ -586,6 +586,8 @@ export const TRANSACTION_KINDS = [
   "extendExpiry",
   // (M8) Supply moved by "Merge into…": − on the merged duplicate's row, + (or its copied history) on the target's.
   "merge",
+  // (M31, R8.19) The real expiry date set on an expired lot: the ingredient's shelf life learned, the lots re-estimated.
+  "shelfLife",
 ] as const;
 
 export const transactionSchema = z.object({

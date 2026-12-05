@@ -120,3 +120,55 @@ export function adoptDraft(
   for (const [id, until] of Object.entries(next.dismissedStaples ?? {})) dismissedStaples[id] = Math.max(until, dismissedStaples[id] ?? 0);
   return { items, dismissedStaples };
 }
+
+type DraftLike = { items?: Readonly<Record<string, GroceryItem>>; dismissedStaples?: Readonly<Record<string, number>> };
+
+/** What `moveDraft` changed, for Undo (`unmoveDraft`). */
+export interface DraftMove {
+  /** The lines taken off the current draft, as they were. */
+  lines: Record<string, GroceryItem>;
+  /** The next draft's lines before the move, for the IDs it now holds (null: it didn't have one). */
+  nextBefore: Record<string, GroceryItem | null>;
+  /** Staples kept off the current draft by the move, with what was there before (null: nothing). */
+  dismissedBefore: Record<string, number | null>;
+}
+
+/**
+ * Move to next period on the Grocery page (M31, R7.21): every line of the current draft goes to the next one (the next
+ * period's own line wins where both have one, ticked if either was), ticks and removed flags kept, so the lines follow
+ * the meals moved with them and regeneration keeps what the household did to them. A staple due now would come straight
+ * back on this list: it is kept off it until the next period starts (`dismissedStaples`), where the next list has it.
+ * Staples kept off this list stay off the next one too (the later date). A next draft of another period (`stale`)
+ * starts again. Returns the next draft's items and dismissals, the current draft's dismissals, and the Undo record.
+ */
+export function moveDraft(
+  current: DraftLike | undefined,
+  next: DraftLike | undefined,
+  opts: { nextStartMs: number; stale?: boolean },
+): { nextItems: Record<string, GroceryItem>; nextDismissed: Record<string, number>; currentDismissed: Record<string, number>; move: DraftMove } {
+  const nextItems: Record<string, GroceryItem> = opts.stale ? {} : { ...(next?.items ?? {}) };
+  const nextDismissed: Record<string, number> = opts.stale ? {} : { ...(next?.dismissedStaples ?? {}) };
+  const currentDismissed: Record<string, number> = { ...(current?.dismissedStaples ?? {}) };
+  const move: DraftMove = { lines: {}, nextBefore: {}, dismissedBefore: {} };
+  for (const [id, it] of Object.entries(current?.items ?? {})) {
+    move.lines[id] = it;
+    const there = nextItems[id];
+    move.nextBefore[id] = opts.stale ? null : (next?.items?.[id] ?? null);
+    nextItems[id] = there ? { ...there, checked: there.checked || it.checked, ...(!there.checkedBy && it.checkedBy ? { checkedBy: it.checkedBy } : {}) } : it;
+    if (it.source === "staple" && it.ingredientId && !isRemoved(it) && (currentDismissed[it.ingredientId] ?? 0) < opts.nextStartMs) {
+      move.dismissedBefore[it.ingredientId] = current?.dismissedStaples?.[it.ingredientId] ?? null;
+      currentDismissed[it.ingredientId] = opts.nextStartMs;
+    }
+  }
+  for (const [id, until] of Object.entries(current?.dismissedStaples ?? {})) if (until > opts.nextStartMs) nextDismissed[id] = Math.max(until, nextDismissed[id] ?? 0);
+  return { nextItems, nextDismissed, currentDismissed, move };
+}
+
+/**
+ * Undo of `moveDraft` (M31): the field writes that put the lines back on the current draft and the next draft's lines
+ * back as they were (null = delete), and the staple dismissals as they were (null = delete). Lines changed in the
+ * meantime are put back as they were at the move.
+ */
+export function unmoveDraft(move: DraftMove): { currentItems: Record<string, GroceryItem>; currentDismissed: Record<string, number | null>; nextItems: Record<string, GroceryItem | null> } {
+  return { currentItems: { ...move.lines }, currentDismissed: { ...move.dismissedBefore }, nextItems: { ...move.nextBefore } };
+}

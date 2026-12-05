@@ -27,6 +27,7 @@ const LABELS: Record<string, string> = {
   correctSupply: "correct supply",
   discard: "record the discard",
   extendExpiry: "extend the expiry",
+  learnExpiry: "set the expiry date",
   freeze: "freeze it",
   thaw: "thaw it",
   markEaten: "mark it eaten",

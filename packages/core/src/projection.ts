@@ -3,7 +3,7 @@
 // caller (`toMs`/`fromMs`), so this stays Firebase-free.
 
 import type { AnyCommand } from "./commands";
-import { estimateExpiry, EXTEND_DEFAULT_DAYS, addLocalDays, frozenExpiry, THAWED_DAYS, type ShelfLife } from "./expiry";
+import { applyShelfLife, estimateExpiry, EXTEND_DEFAULT_DAYS, addLocalDays, frozenExpiry, THAWED_DAYS, type ShelfLife } from "./expiry";
 import {
   applyCorrection,
   applyPurchase,
@@ -121,6 +121,15 @@ export function projectPending(supply: ReadonlyMap<string, ProjectedDoc>, pendin
       case "extendExpiry": {
         const d = out.get(c.payload.supplyId);
         if (d) touch(c.payload.supplyId, extendExpiry(d.lots, c.payload.lotId, c.payload.until ?? addLocalDays(ctx.nowMs, EXTEND_DEFAULT_DAYS, ctx.tz)).lots);
+        break;
+      }
+      case "learnExpiry": {
+        // M31 (R8.19): the lots as the function will leave them; a leftover or thawed lot only gets the date.
+        const d = out.get(c.payload.supplyId);
+        if (!d) break;
+        const learned = d.ingredientId ? applyShelfLife(d.lots, c.payload.lotId, c.payload.until, ctx.tz) : null;
+        if (learned) touch(c.payload.supplyId, learned.lots);
+        else if (c.payload.until > ctx.nowMs) touch(c.payload.supplyId, extendExpiry(d.lots, c.payload.lotId, c.payload.until).lots);
         break;
       }
       case "freeze": {

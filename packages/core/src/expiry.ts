@@ -4,8 +4,9 @@
 // milk bought on 10 Oct with a 7-day fridge life is good through 16 Oct and expired from 17 Oct 00:00. Dates are
 // compared in the household's timezone. Ingredients with no shelf life for a location never expire there.
 
-import { addDays, localDate, localMidnight } from "./period";
+import { addDays, daysBetween, localDate, localMidnight } from "./period";
 import type { StorageLocation } from "./taxonomy";
+import type { LedgerLot, LedgerResult } from "./ledger";
 import { DAY_MS } from "./math";
 import type { CanonicalUnit } from "./ingredientTypes";
 
@@ -105,4 +106,48 @@ export function expiresPhrase(expiresMs: number, nowMs: number, tz: string): str
   if (d <= 0) return "expires today";
   if (d === 1) return "expires tomorrow";
   return `expires in ${d} days`;
+}
+
+// ---------- the real expiry date teaches the shelf life (M31, R8.19)
+
+/** Longest shelf life the real date can set (ten years: anything past it is a mistyped year). */
+export const SHELF_LIFE_MAX_DAYS = 3650;
+
+/** A lot that was frozen and thawed: back in the fridge on a short thawed life, its purchase date says nothing. */
+export function isThawed(lot: Pick<LedgerLot, "frozenAtMs" | "expiresFrozenMs">): boolean {
+  return !lot.frozenAtMs && lot.expiresFrozenMs !== null && lot.expiresFrozenMs !== undefined;
+}
+
+/**
+ * What the real date of a lot teaches: the shelf life where it is kept (the freezer from when it was frozen, else its
+ * location from when it was bought), in whole days, so that `estimateExpiry` of the same purchase gives `untilMs` (the
+ * local midnight after its last good day). Null for a thawed lot, or a date not after the purchase.
+ */
+export function learnedShelfLife(lot: Pick<LedgerLot, "location" | "acquiredAtMs" | "frozenAtMs" | "expiresFrozenMs">, untilMs: number, tz: string): { location: StorageLocation; days: number } | null {
+  if (isThawed(lot)) return null;
+  const frozen = !!lot.frozenAtMs;
+  const from = frozen ? lot.frozenAtMs! : lot.acquiredAtMs;
+  const days = daysBetween(localDate(from, tz), localDate(untilMs, tz));
+  if (days < 1) return null;
+  return { location: frozen ? "freezer" : lot.location, days: Math.min(days, SHELF_LIFE_MAX_DAYS) };
+}
+
+/**
+ * The real expiry date of lot `lotId` (R8.19): the ingredient's shelf life where it is kept becomes what that date
+ * implies, and every lot of the same kind (frozen, or fresh in the same location) is estimated again from it: the lot
+ * itself (any date set on it cleared) and the others, except one with a date set by hand (Still good, Set date) or a
+ * thawed one. A 0-delta `shelfLife` transaction on the lot. Null when there is nothing to learn (see `learnedShelfLife`).
+ */
+export function applyShelfLife(lots: readonly LedgerLot[], lotId: string, untilMs: number, tz: string): (LedgerResult & { location: StorageLocation; days: number }) | null {
+  const target = lots.find((l) => l.lotId === lotId);
+  const learned = target ? learnedShelfLife(target, untilMs, tz) : null;
+  if (!target || !learned) return null;
+  const frozen = !!target.frozenAtMs;
+  const out = lots.map((l) => {
+    const same = frozen ? !!l.frozenAtMs : !l.frozenAtMs && !isThawed(l) && l.location === target.location;
+    if (!same || (l.lotId !== lotId && l.expiryExtendedToMs)) return { ...l };
+    const e = addLocalDays(frozen ? l.frozenAtMs! : l.acquiredAtMs, learned.days, tz);
+    return { ...l, ...(frozen ? { expiresFrozenMs: e } : { expiresFreshMs: e }), ...(l.lotId === lotId ? { expiryExtendedToMs: null } : {}) };
+  });
+  return { lots: out, txs: [{ delta: 0, kind: "shelfLife", lotId, note: `${learned.days} day${learned.days === 1 ? "" : "s"} in the ${learned.location}` }], ...learned };
 }

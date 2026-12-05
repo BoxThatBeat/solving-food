@@ -357,7 +357,7 @@ service cloud.firestore {
         : t == 'submitReview' ? ['cookEventId', 'ratings', 'used', 'leftoverPortions', 'savedMealId', 'note']
         : t == 'correctSupply' ? ['supplyId', 'target', 'ingredientId', 'note']
         : t in ['discard', 'freeze', 'thaw'] ? ['supplyId', 'lotId', 'amount']
-        : t == 'extendExpiry' ? ['supplyId', 'lotId', 'until']
+        : t in ['extendExpiry', 'learnExpiry'] ? ['supplyId', 'lotId', 'until']
         : t == 'markEaten' ? ['planItemId']
         : t == 'importHousehold' ? ['path']
         : t == 'snoozeCadence' ? ['ingredientId', 'until']
@@ -377,7 +377,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['type', 'payload', 'uid', 'createdAt', 'status'])
         && d.keys().hasAll(['type', 'payload', 'uid', 'createdAt', 'status'])
         && d.type in ['addSupply', 'receiveGroceries', 'finishCooking', 'submitReview', 'correctSupply', 'discard',
-                      'extendExpiry', 'freeze', 'thaw', 'markEaten', 'importHousehold', 'snoozeCadence']
+                      'extendExpiry', 'learnExpiry', 'freeze', 'thaw', 'markEaten', 'importHousehold', 'snoozeCadence']
         && d.payload is map && d.payload.keys().hasOnly(payloadKeys(d.type)) && validCommandIds(d.payload)
         && d.status == 'pending'
         && d.createdAt == request.time;

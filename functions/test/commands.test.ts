@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { clearFirestore, db, poll } from "./helpers";
+import { addLocalDays } from "@solving-food/core";
 import { applyCommand } from "../src/commands";
 
 const HID = "hh-cmd";
@@ -134,6 +135,40 @@ describe("supply commands", () => {
     expect(ext.expiryExtendedTo.toMillis()).toBeGreaterThan(Date.now() + 2 * DAY);
     expect((await command("discard", { supplyId: "spinach", lotId: old.lotId })).status).toBe("applied");
     expect((await supply("spinach"))!.canonicalAmount).toBe(0);
+  });
+
+  it("learnExpiry (M31, R8.19): the real date sets the ingredient's shelf life and re-estimates the lots", async () => {
+    await db.doc(`ingredients/learn-milk`).set({ ...ING.spinach, name: "learn milk", shelfLifeDays: { fridge: 3, freezer: 90 } });
+    const tz = "America/Toronto"; // the household's
+    const bought = Date.now() - 6 * DAY;
+    const lot = (lotId: string, extra: Record<string, unknown> = {}) => ({ lotId, amount: 500, location: "fridge", acquiredAt: Timestamp.fromMillis(bought), expiresFresh: Timestamp.fromMillis(bought + 3 * DAY), ...extra });
+    await db.doc(`households/${HID}/supply/learn-milk`).set({
+      ingredientId: "learn-milk",
+      label: "learn milk",
+      canonicalUnit: "g",
+      canonicalAmount: 1500,
+      lots: [lot("a"), lot("b", { acquiredAt: Timestamp.fromMillis(bought + DAY) }), lot("c", { expiryExtendedTo: Timestamp.fromMillis(Date.now() - DAY) })],
+    });
+    // Good through 4 days from now: 10 days from the purchase (`until` is the midnight after the 10th day).
+    const until = addLocalDays(bought, 10, tz);
+    expect((await command("learnExpiry", { supplyId: "learn-milk", lotId: "a", until })).status).toBe("applied");
+    const ing = (await db.doc("ingredients/learn-milk").get()).data()!;
+    expect(ing.shelfLifeDays).toEqual({ fridge: 10, freezer: 90 });
+    expect(ing.updatedBy).toBe(UID);
+    const s = (await supply("learn-milk"))!;
+    const by = new Map(s.lots.map((l: { lotId: string }) => [l.lotId, l]));
+    expect((by.get("a") as { expiresFresh: Timestamp }).expiresFresh.toMillis()).toBe(until);
+    expect((by.get("b") as { expiresFresh: Timestamp }).expiresFresh.toMillis()).toBeGreaterThan(until);
+    // A date set by hand stays.
+    expect((by.get("c") as { expiryExtendedTo: Timestamp }).expiryExtendedTo.toMillis()).toBeLessThan(Date.now());
+    expect(s.canonicalAmount).toBe(1500);
+    const tx = await db.collection(`households/${HID}/supply/learn-milk/transactions`).where("kind", "==", "shelfLife").get();
+    expect(tx.docs.map((d) => d.data().note)).toEqual(["10 days in the fridge"]);
+    // A leftover has no shelf life to learn: the date only, and only a day to come.
+    await db.doc(`households/${HID}/supply/leftover_learn`).set({ label: "Chili", canonicalUnit: "count", canonicalAmount: 2, lots: [{ lotId: "x", amount: 2, location: "fridge", acquiredAt: Timestamp.fromMillis(bought), expiresFresh: Timestamp.fromMillis(Date.now() - DAY) }] });
+    expect((await command("learnExpiry", { supplyId: "leftover_learn", lotId: "x", until: Date.now() - DAY })).status).toBe("failed");
+    const r = await command("learnExpiry", { supplyId: "leftover_learn", lotId: "x", until: Date.now() + 2 * DAY });
+    expect([r.status, r.result]).toEqual(["applied", "date set"]);
   });
 });
 

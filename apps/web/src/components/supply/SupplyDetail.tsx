@@ -1,5 +1,6 @@
 // A supply item's detail (PRD R8.5–R8.9, R8.15; prototype sheet "sup"): its purchases (lots) with expiry and
-// location, freeze / thaw with an amount, discard, the <SupplyAdjust> correction, and the <LedgerList> of changes.
+// location, freeze / thaw with an amount, Used / threw out (a discard), the <SupplyAdjust> correction, and the
+// <LedgerList> of changes.
 // Every change is a command (TECHNICAL_SPECS §6); the shown numbers include pending commands.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
@@ -28,7 +29,7 @@ import { sendCommand, useLedger, type StoredTx, type SupplyItem } from "@/data/s
 import type { IngredientEntry } from "@/data/ingredients";
 import { unitFor } from "./format";
 import { millis } from "@/data/plan";
-import { cn } from "@/lib/utils";
+import { cn, numberOrZero } from "@/lib/utils";
 import { ExpiryBadge } from "./shared";
 import { amountText, dateText, LOCATION_LABEL, type AmountUnit } from "./format";
 
@@ -137,11 +138,11 @@ function LotRow({ lot, item, ingredient, unit, hid, uid, tz, nowMs }: { lot: Led
           variant="chip"
           onClick={() => {
             sendCommand(hid, uid, "discard", { supplyId: item.id, lotId: lot.lotId });
-            notify({ kind: "success", message: `Logged ${amountText(lot.amount, unit)} of ${name} as discarded` });
+            notify({ kind: "success", message: `Logged ${amountText(lot.amount, unit)} of ${name} as used or thrown out` });
           }}
-          aria-label={`Threw out this purchase of ${name}`}
+          aria-label={`Used or threw out this purchase of ${name}`}
         >
-          Threw it out
+          Used / threw out
         </Button>
         </div>
       </div>
@@ -230,8 +231,9 @@ function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; 
   const [edit, setEdit] = React.useState<{ key: string; text: string } | null>(null);
   const text = edit?.key === key ? edit.text : shown(current);
   const setText = (t: string) => setEdit({ key, text: t });
-  const value = Number(text.replace(",", "."));
-  const valid = text.trim() !== "" && Number.isFinite(value) && value >= 0;
+  // R12.3 (M31): a blank box is 0.
+  const value = numberOrZero(text);
+  const valid = Number.isFinite(value) && value >= 0;
   const steps = u === "count" ? [-2, -1, 1, 2] : u === "g" || u === "ml" ? [-25, -5, 5, 25] : u === "kg" || u === "l" ? [-0.5, -0.1, 0.1, 0.5] : [-1, -0.5, 0.5, 1];
   const id = React.useId();
   const apply = () => {
@@ -250,10 +252,11 @@ function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; 
       }}
     >
       <SectionLabel id={id}>Correct it · I actually have</SectionLabel>
-      <div className="flex items-center gap-2">
-        <Input aria-labelledby={id} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} className="flex-1 tabular-nums text-[1.125rem] font-extrabold" aria-invalid={!valid || undefined} />
+      {/* M31: on a phone the box and Apply share the first row and the units go under them, so the number shows in full. */}
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+        <Input aria-labelledby={id} inputMode="decimal" placeholder="0" value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 tabular-nums text-[1.125rem] font-extrabold" aria-invalid={!valid || undefined} />
         {units.length > 1 ? (
-          <div role="group" aria-label="Unit" className="flex gap-1">
+          <div role="group" aria-label="Unit" className="order-last flex basis-full gap-1 sm:order-none sm:basis-auto">
             {units.map((x) => (
               <button key={x} type="button" aria-pressed={u === x} onClick={() => setU(x)} className={cn("min-h-11 min-w-11 cursor-pointer rounded-ui border-2 border-line px-2 tabular-nums text-[0.8125rem] font-extrabold", u === x ? "bg-acc text-onc" : "bg-base text-ink")}>
                 {x === "count" ? "×" : unitLabel(x, 2)}
@@ -263,7 +266,7 @@ function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; 
         ) : (
           <span className="tabular-nums text-[0.8125rem] font-bold">{unit.portions ? "portions" : u === "count" ? "×" : unitLabel(u, 2)}</span>
         )}
-        <Button type="submit" disabled={!valid}>
+        <Button type="submit" disabled={!valid} className="flex-none">
           Apply
         </Button>
       </div>
@@ -292,13 +295,14 @@ const KIND_LABEL: Record<string, string> = {
   purchase: "Bought",
   cook: "Cooked",
   correction: "Correction",
-  discard: "Threw out",
+  discard: "Used / threw out",
   freeze: "Moved to freezer",
   thaw: "Thawed",
   leftover: "Leftovers made",
   eaten: "Eaten",
   extendExpiry: "Still good",
   merge: "Merged",
+  shelfLife: "Real date set",
 };
 
 /** <LedgerList> (R8.7): every change with its date and who did it; loads more as you scroll (25 per page). */

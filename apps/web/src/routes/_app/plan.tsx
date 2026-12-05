@@ -45,8 +45,10 @@ import {
   type HouseholdFacts,
   type MealType,
   type PeriodView,
+  movesToNext,
 } from "@solving-food/core";
 import { PeriodSwitch } from "@/components/plan/PeriodSwitch";
+import { MoveToNextPeriod } from "@/components/plan/MoveToNextPeriod";
 import { EmptyState, PageBody } from "@/components/AppShell";
 import { CollectionView } from "@/components/CollectionView";
 import { Button } from "@/components/ui/button";
@@ -180,6 +182,8 @@ function PlanPage() {
   const currentStart = millis(current.period?.start);
   const currentEnd = millis(current.period?.end);
   const planned = views.filter((v) => v.status === "planned" && v.item.kind === "meal").length;
+  // M31 (R3.5): what Move to next period moves (uncooked meals and eating out; leftovers stay).
+  const movable = upcoming ? 0 : views.filter((v) => movesToNext({ status: v.status, kind: v.item.kind })).length;
   const expired = expiredEntries(m.supply.items.values(), supplyNow, (it) => unitFor(it, it.ingredientId ? m.ingredients.get(it.ingredientId) : undefined));
   const protein = proteinSummary(
     m.items.map((i) => i.data),
@@ -307,6 +311,9 @@ function PlanPage() {
               ))
             )}
           </CollectionView>
+          {movable ? (
+            <MoveToNextPeriod hid={m.hid} meals={movable} next={current.upcoming ? { startMs: current.upcoming.startMs, endMs: current.upcoming.endMs } : null} tz={tz} className="self-start" />
+          ) : null}
         </div>
 
         <div className="flex min-w-0 flex-col gap-3.5 [grid-area:b]">

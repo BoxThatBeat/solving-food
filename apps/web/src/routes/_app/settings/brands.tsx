@@ -21,6 +21,7 @@ import { useActiveHousehold } from "@/data/households";
 import { useAllIngredients, type IngredientEntry } from "@/data/ingredients";
 import { deleteMapping, saveMapping, useBrandMappings, useStores } from "@/data/plan";
 import { useReadySession } from "@/session/useSession";
+import { numberOrZero } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/settings/brands")({
   component: BrandsPage,
@@ -155,7 +156,7 @@ function MappingForm({
   const storeId = chosenStore || (defaultStoreId && stores.some((x) => x.id === defaultStoreId) ? defaultStoreId : (stores[0]?.id ?? ""));
   const [error, setError] = React.useState<string | null>(null);
   const [code, setCode] = React.useState<string | undefined>(initial?.m?.productCode);
-  const n = Number(amount);
+  const n = numberOrZero(amount);
   const pick = (p: PcxProduct) => {
     setProduct(p.brand && !p.name.toLowerCase().startsWith(p.brand.toLowerCase()) ? `${p.brand} ${p.name}` : p.name);
     setCode(p.productCode);

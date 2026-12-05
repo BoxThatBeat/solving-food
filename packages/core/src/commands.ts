@@ -149,6 +149,11 @@ export const correctSupplyPayload = z.object({
 
 export const discardPayload = z.object({ supplyId: id, lotId: id, amount: amount.optional() });
 export const extendExpiryPayload = z.object({ supplyId: id, lotId: id, until: ms.optional() });
+/**
+ * M31 (R8.19): the real expiry date of an expired lot (`until`: the local midnight after its last good day). The
+ * ingredient learns the shelf life it implies and the lots are estimated again (`applyShelfLife`).
+ */
+export const learnExpiryPayload = z.object({ supplyId: id, lotId: id, until: ms });
 export const freezePayload = z.object({ supplyId: id, lotId: id, amount: amount.optional() });
 export const thawPayload = z.object({ supplyId: id, lotId: id, amount: amount.optional() });
 export const markEatenPayload = z.object({ planItemId: id });
@@ -165,6 +170,7 @@ export const COMMAND_PAYLOADS = {
   correctSupply: correctSupplyPayload,
   discard: discardPayload,
   extendExpiry: extendExpiryPayload,
+  learnExpiry: learnExpiryPayload,
   freeze: freezePayload,
   thaw: thawPayload,
   markEaten: markEatenPayload,

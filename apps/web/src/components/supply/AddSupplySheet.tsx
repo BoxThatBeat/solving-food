@@ -22,7 +22,7 @@ import { IngredientPicker } from "@/components/recipes/IngredientPicker";
 import { useNotify } from "@/components/notifications-context";
 import { useAllIngredients, type IngredientEntry } from "@/data/ingredients";
 import { sendCommand } from "@/data/supply";
-import { cn } from "@/lib/utils";
+import { cn, numberOrZero } from "@/lib/utils";
 import { amountText, dateText, LOCATION_LABEL } from "./format";
 
 const UNITS: Record<Measure, string[]> = { weight: ["g", "kg", "oz", "lb"], volume: ["ml", "l", "cup", "tbsp", "tsp"], count: ["count"] };
@@ -48,8 +48,9 @@ function AddSupplyBody({ hid, uid, tz, nowMs, close }: { hid: string; uid: strin
   const typical = pick ? estimateExpiry(pick.shelfLifeDays, location, nowMs, tz) : null;
   const dateOk = dating === null || (!!dating && dating >= today);
   const units = pick ? enterableMeasures(pick).flatMap((m) => UNITS[m]) : [];
-  const n = Number(amount.replace(",", "."));
-  const canon = pick && amount.trim() && n > 0 ? toCanonical(n, unit, pick) : null;
+  // R12.3: blank is 0, which adds nothing (Add waits for an amount).
+  const n = numberOrZero(amount);
+  const canon = pick && n > 0 ? toCanonical(n, unit, pick) : null;
   const ok = !!canon?.ok && dateOk;
   const choose = (i: IngredientEntry) => {
     setPick(i);

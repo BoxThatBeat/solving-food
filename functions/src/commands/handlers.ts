@@ -5,6 +5,7 @@ import { FieldValue, type DocumentReference, type Transaction } from "firebase-a
 import {
   appendObservation,
   addLocalDays,
+  applyShelfLife,
   applySwaps,
   notedRecipeIds,
   substitutionRatio,
@@ -562,7 +563,8 @@ async function lotOf(ctx: Ctx, supplyId: string, lotId: string) {
 
 export async function discard(ctx: Ctx, p: CommandPayload<"discard">): Promise<Outcome> {
   const d = await lotOf(ctx, p.supplyId, p.lotId);
-  ctx.store.apply(p.supplyId, discardLot(d.lots, p.lotId, p.amount, "threw it out"));
+  // M31: "Used / threw out" is one action; the ledger row says it (no note).
+  ctx.store.apply(p.supplyId, discardLot(d.lots, p.lotId, p.amount));
   ctx.store.commit();
   return undefined;
 }
@@ -572,6 +574,28 @@ export async function extendExpiryCmd(ctx: Ctx, p: CommandPayload<"extendExpiry"
   const until = p.until ?? addLocalDays(ctx.nowMs, EXTEND_DEFAULT_DAYS, ctx.tz);
   if (until <= ctx.nowMs) throw new CommandError("Pick a date after today");
   ctx.store.apply(p.supplyId, extendExpiry(d.lots, p.lotId, until));
+  ctx.store.commit();
+  return undefined;
+}
+
+/**
+ * The real expiry date of a lot (M31, R8.19): the ingredient's shelf life where the lot is kept becomes what the date
+ * implies (from the purchase, or from freezing), and the household's lots of it are estimated again. Ingredients are
+ * global: every household's next purchase uses the learned shelf life. A leftover or thawed lot has no shelf life to
+ * learn: it only gets the date, like Still good.
+ */
+export async function learnExpiry(ctx: Ctx, p: CommandPayload<"learnExpiry">): Promise<Outcome> {
+  const d = await lotOf(ctx, p.supplyId, p.lotId);
+  const ing = d.ingredientId ? await ctx.ingredient(d.ingredientId) : undefined;
+  const learned = ing ? applyShelfLife(d.lots, p.lotId, p.until, ctx.tz) : null;
+  if (!ing || !learned) {
+    if (p.until <= ctx.nowMs) throw new CommandError("Pick a date after today");
+    ctx.store.apply(p.supplyId, extendExpiry(d.lots, p.lotId, p.until));
+    ctx.store.commit();
+    return "date set";
+  }
+  ctx.tx.update(db.doc(`ingredients/${ing.id}`), { [`shelfLifeDays.${learned.location}`]: learned.days, updatedBy: ctx.uid, updatedAt: FieldValue.serverTimestamp() });
+  ctx.store.apply(p.supplyId, learned);
   ctx.store.commit();
   return undefined;
 }
@@ -669,6 +693,8 @@ export async function runHandler(ctx: Ctx, c: AnyCommand): Promise<Outcome> {
       return discard(ctx, c.payload);
     case "extendExpiry":
       return extendExpiryCmd(ctx, c.payload);
+    case "learnExpiry":
+      return learnExpiry(ctx, c.payload);
     case "freeze":
       return freeze(ctx, c.payload);
     case "thaw":

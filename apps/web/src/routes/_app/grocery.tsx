@@ -30,8 +30,10 @@ import {
   type PriceDeal,
   type PeriodView,
   type StoreEntry,
+  movesToNext,
 } from "@solving-food/core";
 import { PeriodSwitch } from "@/components/plan/PeriodSwitch";
+import { MoveToNextPeriod } from "@/components/plan/MoveToNextPeriod";
 import { EmptyState, PageBody } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -46,7 +48,7 @@ import { usePlanModel, useViewModel } from "@/data/planModel";
 import { ReceiveSheet } from "@/components/grocery/ReceiveSheet";
 import { searchIngredients, useAllIngredients, type IngredientEntry } from "@/data/ingredients";
 import { useReadySession } from "@/session/useSession";
-import { cn } from "@/lib/utils";
+import { cn, numberOrZero } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/grocery")({
   // M26: `?period=next` shows the next period's list.
@@ -300,6 +302,16 @@ function GroceryPage() {
         >
           Regenerate
         </Button>
+        {upcoming ? null : (
+          <MoveToNextPeriod
+            hid={m.hid}
+            list
+            meals={m.items.filter((i) => movesToNext(i.data)).length}
+            lines={Object.keys(items).length}
+            next={current.upcoming ? { startMs: current.upcoming.startMs, endMs: current.upcoming.endMs } : null}
+            tz={m.household?.timezone ?? "America/Toronto"}
+          />
+        )}
         {removedCount ? (
           <span className="tabular-nums text-[0.6875rem] font-bold text-sub" data-testid="removed-count">
             {removedCount} removed · Regenerate puts {removedCount === 1 ? "it" : "them"} back
@@ -499,17 +511,19 @@ function AddItem({ stores, defaultStoreId, onAdd }: { stores: readonly StoreEntr
   const ing = useAllIngredients(text.trim().length > 0);
   const [picked, setPicked] = React.useState<IngredientEntry | null>(null);
   const [storeId, setStoreId] = React.useState<string>("");
-  const [packs, setPacks] = React.useState(1);
+  const [packsText, setPacksText] = React.useState("1");
+  const packs = numberOrZero(packsText);
+  const packsOk = Number.isInteger(packs) && packs >= 1 && packs <= 99;
   const suggestions = picked ? [] : searchIngredients(ing.list ?? [], text, 4);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!picked && !text.trim()) return;
+    if ((!picked && !text.trim()) || !packsOk) return;
     const input = { ...(picked ? { ingredientId: picked.id } : { freeText: text.trim() }), packs, ...(storeId ? { storeId } : {}) };
     const ingredient = picked ?? undefined;
     // Clear first: the write may resolve after the next item has been typed.
     setText("");
     setPicked(null);
-    setPacks(1);
+    setPacksText("1");
     await onAdd(input, ingredient);
   };
   return (
@@ -525,7 +539,8 @@ function AddItem({ stores, defaultStoreId, onAdd }: { stores: readonly StoreEntr
           }}
           className="min-w-[12rem] flex-1"
         />
-        <Input aria-label="Quantity" type="number" min={1} max={99} value={packs} onChange={(e) => setPacks(Math.max(1, Math.min(99, Number(e.target.value) || 1)))} className="w-[5.5rem] flex-none" />
+        {/* R12.3 (M31): the box keeps what's typed, so the number can be deleted; blank is 0 and Add waits for 1–99. */}
+        <Input aria-label="Quantity" inputMode="numeric" value={packsText} onChange={(e) => setPacksText(e.target.value)} aria-invalid={!packsOk || undefined} className="w-[5.5rem] flex-none tabular-nums" />
         <Select aria-label="Store" value={storeId || defaultStoreId || ""} onChange={(e) => setStoreId(e.target.value)} className="w-auto flex-none">
           {stores.map((st) => (
             <option key={st.id} value={st.id}>
@@ -533,7 +548,7 @@ function AddItem({ stores, defaultStoreId, onAdd }: { stores: readonly StoreEntr
             </option>
           ))}
         </Select>
-        <Button type="submit" variant="ink" disabled={!picked && !text.trim()}>
+        <Button type="submit" variant="ink" disabled={(!picked && !text.trim()) || !packsOk}>
           Add
         </Button>
       </div>

@@ -195,6 +195,15 @@ export function buildEatingOut(input: EatingOutInput, ctx: { periodId: string; u
   return item;
 }
 
+/**
+ * Move to next period (M31, R3.5, R7.21): the plan items that go when the household moves this period's plan to the
+ * next one: still-planned meals and eating out. Leftovers stay: they are food in the fridge now (they carry at the
+ * rollover while still good).
+ */
+export function movesToNext(item: Pick<PlanItemDoc, "status" | "kind">): boolean {
+  return item.status === "planned" && item.kind !== "leftover";
+}
+
 /** Plan items that carry into the next period at rollover or restart: planned meals and leftovers, never eating out. */
 export function carriesOver(item: Pick<PlanItemDoc, "status" | "kind">): boolean {
   return item.status === "planned" && item.kind !== "out";

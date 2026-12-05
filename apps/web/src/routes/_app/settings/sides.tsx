@@ -17,6 +17,7 @@ import { useActiveHousehold } from "@/data/households";
 import { useAllIngredients, type IngredientEntry } from "@/data/ingredients";
 import { saveSides, useSides, type SideEntry } from "@/data/sides";
 import { useReadySession } from "@/session/useSession";
+import { numberOrZero } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/settings/sides")({
   component: SidesPage,
@@ -142,8 +143,8 @@ function SidesPage() {
 function PortionForm({ ingredient, initial, submitLabel, onSubmit, onCancel }: { ingredient: IngredientEntry; initial: number; submitLabel: string; onSubmit: (portion: number) => void; onCancel?: () => void }) {
   const id = React.useId();
   const [text, setText] = React.useState(String(portionToInput(initial, ingredient)));
-  const n = Number(text);
-  const valid = text.trim() !== "" && Number.isFinite(n) && n > 0 && n <= 5000;
+  const n = numberOrZero(text);
+  const valid = Number.isFinite(n) && n > 0 && n <= 5000;
   const portion = valid ? portionFromInput(n, ingredient) : null;
   return (
     <form
