@@ -1,11 +1,14 @@
 // supply.spec.ts (TECHNICAL_SPECS §14.1): starts empty; add via the ingredient picker in an allowed measurement;
 // current (projected, only when the plan uses some) in the unit it was added in; Staples for free-use; per-lot expiry flags; expired lots excluded until
-// Still good / Threw it out; freeze/thaw; ±5/±25 + Apply corrections; discard; filters; transaction history with
+// Still good / Set the real date (learns the shelf life) / Used / threw out; freeze/thaw; ±5/±25 + Apply corrections (blank is 0);
+// discard; filters; transaction history with
 // infinite scroll; live for another member.
 import { adminDb } from "../fixtures/admin";
 import { expect, test } from "../fixtures/test";
 import { makePlanRecipe, seedPeriod, seedPlanItem } from "../pages/plan";
 import { commandsSettled, expectSupply, seedSupply, supplyDoc, SupplyPage } from "../pages/supply";
+import { addDays, daysBetween, localDate } from "../../packages/core/src/index";
+import { TZ } from "../pages/plan";
 
 test("starts empty; add an ingredient in an allowed measurement; shown in the unit it was added in (R8.2, R8.3, R8.13)", { tag: ["@R8.2", "@R8.3", "@R8.13", "@R8.1", "@smoke"] }, async ({ page, household }) => {
   const supply = new SupplyPage(page);
@@ -59,7 +62,7 @@ test("current (projected after planned meals); expiry flags per lot; Staples gro
   await expect(open.getByTestId("lot")).toHaveCount(2);
 });
 
-test("an expired lot stops counting until Still good or Threw it out; never discarded on its own (R8.15)", { tag: ["@R8.15"] }, async ({ page, household }) => {
+test("an expired lot stops counting until Still good or Used / threw out; never discarded on its own (R8.15)", { tag: ["@R8.15"] }, async ({ page, household }) => {
   await seedSupply(household.hid, "milk", [{ amount: 1000, expiresInDays: -1 }], { label: "milk" });
   await seedSupply(household.hid, "egg", [{ amount: 300, expiresInDays: -2 }], { label: "egg" });
   const supply = new SupplyPage(page);
@@ -72,7 +75,7 @@ test("an expired lot stops counting until Still good or Threw it out; never disc
   await prompts.getByRole("button", { name: "Milk is still good" }).click();
   await expect(supply.row("Milk")).not.toContainText(/Expired/i);
   await expect(prompts.getByTestId("expired-lot")).toHaveCount(1);
-  await prompts.getByRole("button", { name: "Threw out the Egg" }).click();
+  await prompts.getByRole("button", { name: "Used or threw out the Egg" }).click();
   await expect(prompts).toHaveCount(0);
   expect(await commandsSettled(household.hid, 2)).toEqual([]);
   const milk = await supplyDoc(household.hid, "milk");
@@ -115,7 +118,7 @@ test("freeze part of a lot, thaw it; correct with ±5/±25 + Apply; discard (R8.
   // Discard a purchase.
   await supply.goto();
   row = await supply.open("Chicken thigh");
-  await row.getByTestId("lot").first().getByRole("button", { name: /Threw out this purchase/ }).click();
+  await row.getByTestId("lot").first().getByRole("button", { name: /Used or threw out this purchase/ }).click();
   await commandsSettled(household.hid, 4);
   expect((await supplyDoc(household.hid, "chicken-thigh"))!.lots).toHaveLength(1);
 });
@@ -238,7 +241,7 @@ test("any purchase's use-by date can be set by hand from a calendar (R8.18)", { 
   // The actions wrap as one row, below the lot's details on a phone (they used to squeeze the details to one word a line).
   const info = await lot.getByText(/use by/i).boundingBox();
   const setDate = await lot.getByRole("button", { name: /Set the use-by date/ }).boundingBox();
-  const threw = await lot.getByRole("button", { name: /Threw out this purchase/ }).boundingBox();
+  const threw = await lot.getByRole("button", { name: /Used or threw out this purchase/ }).boundingBox();
   expect(Math.abs(setDate!.y - threw!.y)).toBeLessThan(2);
   if ((page.viewportSize()?.width ?? 1000) < 500) expect(setDate!.y).toBeGreaterThan(info!.y + info!.height - 1);
   await lot.getByRole("button", { name: /Set the use-by date/ }).click();
@@ -278,4 +281,48 @@ test("the use-by date can be set when adding to Supply (R8.18)", { tag: ["@R8.18
   const until = (d!.lots[0]!.expiryExtendedTo as { toMillis(): number }).toMillis();
   expect(until).toBeGreaterThan(Date.now() + 9 * 86_400_000);
   expect(until).toBeLessThan(Date.now() + 12 * 86_400_000);
+});
+
+test("Set the real date on an expired lot teaches the ingredient its shelf life; its other purchases stop being expired (R8.19)", { tag: ["@R8.19"] }, async ({ page, household }) => {
+  // Its own ingredient: the shelf life it learns is global (every household's next purchase uses it).
+  const id = `learn-curd-${Math.random().toString(36).slice(2, 8)}`;
+  await adminDb.doc(`ingredients/${id}`).set({ name: id.replace(/-/g, " "), aliases: [], category: "dairy", defaultLocation: "fridge", allowedMeasures: ["weight"], canonicalUnit: "g", shelfLifeDays: { fridge: 3 }, freezable: false, isStaple: false, freeUse: false, needsReview: false });
+  await seedSupply(household.hid, id, [{ amount: 300, boughtDaysAgo: 6, expiresInDays: -3 }, { amount: 200, boughtDaysAgo: 4, expiresInDays: -1 }], { label: "learn curd" });
+  const supply = new SupplyPage(page);
+  await supply.goto();
+  const prompts = page.getByTestId("expired-prompts");
+  await expect(prompts.getByTestId("expired-lot")).toHaveCount(2);
+  const first = prompts.getByTestId("expired-lot").filter({ hasText: "300 g" });
+  await first.getByRole("button", { name: "Set the real date for Learn curd" }).click();
+  // Good through four days from now: the shelf life from the day it was bought.
+  const bought = localDate(Date.now() - 6 * 86_400_000, TZ);
+  const day = addDays(localDate(Date.now(), TZ), 4);
+  const days = daysBetween(bought, day) + 1;
+  await first.getByLabel("Learn curd good until").fill(day);
+  await expect(first.getByTestId("learn-note")).toContainText(`Learn curd: ${days} days in the fridge from purchase.`);
+  await first.getByRole("button", { name: "Save" }).click();
+  // The other purchase (two days younger) is estimated again from the learned shelf life, so neither is expired.
+  await expect(prompts).toHaveCount(0);
+  expect(await commandsSettled(household.hid, 1)).toEqual([]);
+  await expect.poll(async () => (await adminDb.doc(`ingredients/${id}`).get()).data()?.shelfLifeDays).toEqual({ fridge: days });
+  await expect(supply.row("Learn curd")).not.toContainText(/Expired/i);
+  const row = await supply.open("Learn curd");
+  await expect(row.getByTestId("ledger")).toContainText(`Real date set · ${days} days in the fridge`);
+});
+
+test("the correction box shows the whole number on a phone; a blank box is 0 (R8.8, R12.3)", { tag: ["@R8.8", "@R12.3"] }, async ({ page, household }) => {
+  await seedSupply(household.hid, "jasmine-rice", [{ amount: 5000, location: "pantry", expiresInDays: 300 }], { label: "jasmine rice" });
+  const supply = new SupplyPage(page);
+  await supply.goto();
+  const row = await supply.open("Jasmine rice");
+  const box = row.getByLabel("Correct it · I actually have");
+  await box.fill("12500.25");
+  // Nothing is cut off, and the box isn't squeezed by the unit buttons and Apply.
+  expect(await box.evaluate((el: HTMLInputElement) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect((await box.boundingBox())!.width).toBeGreaterThan(160);
+  // Deleting the number leaves the box blank (nothing snaps back); blank is 0, so Apply empties it.
+  await box.fill("");
+  await expect(box).toHaveValue("");
+  await row.getByRole("button", { name: "Apply" }).click();
+  await expectSupply(household.hid, "jasmine-rice", 0);
 });

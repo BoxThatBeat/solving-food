@@ -273,3 +273,50 @@ test("a line whose substitute is already in Supply says so; switching substituti
   await expect(line(page, /shallot/i)).toHaveCount(1);
   await expect(page.getByTestId("swap-hint")).toHaveCount(0);
 });
+
+test("Move to next period takes this period's list and its meals to the next period's list (R7.21)", { tag: ["@R7.21"] }, async ({ page, household }) => {
+  const r = await makePlanRecipe("Grocery moves on");
+  const pid = await seedPeriod(household.hid);
+  const nextId = addDays(localDate(Date.now(), TZ), 7); // the current period starts today and runs 7 days
+  await seedPlanItem(household.hid, pid, [r.id]);
+  await gotoGrocery(page);
+  await expect(line(page, "Chicken thigh")).toBeVisible();
+  const add = page.getByRole("form", { name: "Add to the list" });
+  await add.getByLabel("Add any food item").fill("Bananas");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(line(page, "Bananas")).toBeVisible();
+  const draft = (id: string) => adminDb.doc(`households/${household.hid}/groceryLists/${id}`).get();
+  await expect.poll(async () => Object.keys((await draft("draft")).data()?.items ?? {}).length).toBeGreaterThanOrEqual(3);
+
+  await page.getByTestId("move-to-next").click();
+  const dialog = page.getByRole("alertdialog", { name: "Move the list to the next period?" });
+  await dialog.getByRole("button", { name: /^Move \d+ lines and 1 meal$/ }).click();
+  await expect(page.getByTestId("notifications")).toContainText(/Moved \d+ lines and 1 meal to the next period/);
+  // This period's list is empty; the meal and the hand-added line are the next period's.
+  await expect(page.getByText(/Nothing to buy/)).toBeVisible();
+  await expect.poll(async () => (await adminDb.collection(`households/${household.hid}/planItems`).get()).docs.map((d) => d.data().periodId)).toEqual([nextId]);
+  const next = (await draft("draft-next")).data()!;
+  expect(next.periodId).toBe(nextId);
+  expect(Object.values(next.items as Record<string, { productName: string }>).map((i) => i.productName)).toContain("Bananas");
+
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: /^Next period/ }).click();
+  await expect(page.getByText("Building the list…")).toHaveCount(0, { timeout: 20_000 });
+  await expect(line(page, "Bananas")).toBeVisible();
+  await expect(line(page, "Chicken thigh")).toBeVisible();
+});
+
+test("the Quantity box can be emptied: blank is 0, and Add waits for a number (R12.3)", { tag: ["@R12.3"] }, async ({ page, household }) => {
+  await seedPeriod(household.hid);
+  await gotoGrocery(page);
+  await expect(page.getByText(/Nothing to buy/)).toBeVisible(); // the period has loaded
+  const add = page.getByRole("form", { name: "Add to the list" });
+  await add.getByLabel("Add any food item").fill("Apples");
+  const qty = add.getByLabel("Quantity");
+  await qty.fill("");
+  await expect(qty).toHaveValue(""); // it used to put 1 back at once
+  await expect(add.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+  await qty.fill("3");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(line(page, "Apples")).toContainText("×3");
+  await expect(qty).toHaveValue("1");
+});

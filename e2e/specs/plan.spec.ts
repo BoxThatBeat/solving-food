@@ -4,8 +4,9 @@
 import { adminDb, eventually } from "../fixtures/admin";
 import { forgetIngredients, seedRecipeId } from "../fixtures/recipes";
 import { expect, test } from "../fixtures/test";
-import { CHICKEN_LINES, cook, makePlanRecipe, PlanPage, planItems, seedPeriod, seedPlanItem } from "../pages/plan";
+import { CHICKEN_LINES, cook, makePlanRecipe, PlanPage, planItems, seedPeriod, seedPlanItem, TZ } from "../pages/plan";
 import { seedSupply } from "../pages/supply";
+import { addDays, localDate } from "../../packages/core/src/index";
 
 test.describe("Create meal (R5.7)", () => {
   test("one recipe: pick, set meal type and servings, add; the item shows in the plan", { tag: ["@R5.7", "@R5.5", "@R6.1", "@smoke"] }, async ({ page, household }) => {
@@ -312,8 +313,8 @@ test.describe("M3 on the Plan page", () => {
     await plan.goto();
     const prompts = page.getByTestId("expired-prompts");
     await expect(prompts).toContainText("Milk");
-    await prompts.getByRole("button", { name: "Pick a date for Milk" }).click();
-    await prompts.getByRole("button", { name: "Save" }).click();
+    // Still good, not Set the real date: that would teach the shared milk ingredient a shelf life (supply.spec R8.19).
+    await prompts.getByRole("button", { name: "Milk is still good" }).click();
     await expect(prompts).toHaveCount(0);
   });
 });
@@ -554,5 +555,37 @@ test.describe("the next period (M26)", () => {
     // This period's own alerts are unchanged (its meal uses 600 g of the same lot).
     await page.getByRole("group", { name: "Period" }).getByRole("button", { name: /^This period/ }).click();
     await expect(page.getByTestId("at-start-note")).toHaveCount(0);
+  });
+});
+
+test.describe("move to the next period (M31)", () => {
+  test("Move to next period moves this period's uncooked meals there; cooked ones stay; Undo puts them back (R3.5)", { tag: ["@R3.5"] }, async ({ page, household }) => {
+    const r = await makePlanRecipe("Moving skillet");
+    const done = await makePlanRecipe("Already cooked bake");
+    const pid = await seedPeriod(household.hid);
+    const nextId = addDays(localDate(Date.now(), TZ), 7); // the period starts today and runs 7 days
+    const moving = await seedPlanItem(household.hid, pid, [r.id]);
+    const cooked = await seedPlanItem(household.hid, pid, [done.id], { status: "cooked" });
+    const plan = new PlanPage(page);
+    await plan.goto();
+    await expect(plan.item(r.title)).toBeVisible();
+    await page.getByTestId("move-to-next").click();
+    const dialog = page.getByRole("alertdialog", { name: "Move the plan to the next period?" });
+    await expect(dialog).toContainText("1 uncooked meal moves to the next period");
+    await dialog.getByRole("button", { name: "Move 1 meal" }).click();
+    await expect(page.getByTestId("notifications")).toContainText("Moved 1 meal to the next period");
+    await expect(plan.item(r.title)).toHaveCount(0);
+    const periodOf = async (id: string) => (await adminDb.doc(`households/${household.hid}/planItems/${id}`).get()).data()?.periodId;
+    await expect.poll(() => periodOf(moving)).toBe(nextId);
+    expect(await periodOf(cooked)).toBe(pid);
+    // Nothing left to move: the button goes.
+    await expect(page.getByTestId("move-to-next")).toHaveCount(0);
+    await page.getByRole("group", { name: "Period" }).getByRole("button", { name: /^Next period/ }).click();
+    await expect(plan.item(r.title)).toBeVisible();
+    await page.getByRole("group", { name: "Period" }).getByRole("button", { name: /^This period/ }).click();
+    // Undo from the banner.
+    await page.getByTestId("notifications").getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => periodOf(moving)).toBe(pid);
+    await expect(plan.item(r.title)).toBeVisible();
   });
 });

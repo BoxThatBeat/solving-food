@@ -115,7 +115,7 @@ function ExpiredRow({ e, first, hid, uid, tz, nowMs }: { e: ExpiredEntry; first:
                 ? `Pick a day from ${dateText(localMidnight(from, tz), tz)} on.`
                 : "Pick a day after today."
               : learns
-                ? `${name} keeps ${days} day${days === 1 ? "" : "s"} in the ${where} from when it was ${frozen ? "frozen" : "bought"}: this purchase, the others and the next ones.${date < today ? " This one has expired." : ""}`
+                ? `${name}: ${days} day${days === 1 ? "" : "s"} in the ${where} from ${frozen ? "freezing" : "purchase"}. For this purchase, the others in Supply and the next ones.${date < today ? " This one has expired." : ""}`
                 : "Counts again until then."}
           </span>
         </form>

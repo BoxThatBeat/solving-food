@@ -118,7 +118,9 @@ function GroceryPage() {
   }, [generated, draftItems, staples.ready]);
   // Removed lines still on the draft (kept through regeneration and orders), and staples kept off: what Regenerate restores.
   const removedLines = React.useMemo(() => Object.fromEntries(Object.entries(draftItems ?? {}).filter(([, it]) => isRemoved(it))), [draftItems]);
-  const removedCount = Object.keys(removedLines).filter((id) => id in generated).length + Object.values(m.draft.data?.dismissedStaples ?? {}).filter((until) => until > m.supply.now).length;
+  // Staples Move to next period kept off this list until the next period starts (M31) are the next list's, not removed.
+  const movedUntil = upcoming ? null : (current.upcoming?.startMs ?? null);
+  const removedCount = Object.keys(removedLines).filter((id) => id in generated).length + Object.values(m.draft.data?.dismissedStaples ?? {}).filter((until) => until > m.supply.now && until !== movedUntil).length;
 
   const remove = (id: string) => {
     const it = items[id];
