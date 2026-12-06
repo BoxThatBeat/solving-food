@@ -37,6 +37,12 @@ function BrandsPage() {
   const stores = useStores(hh.id);
   const ing = useAllIngredients();
   const [editing, setEditing] = React.useState<{ ingredient: IngredientEntry; m?: BrandMappingDoc } | null>(null);
+  // M32: the form sits above the list, so Edit on a row further down brings it into view.
+  const formRef = React.useRef<HTMLDivElement>(null);
+  const edit = (e: { ingredient: IngredientEntry; m?: BrandMappingDoc }) => {
+    setEditing(e);
+    formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   const rows = (mappings.docs ?? []).map((d) => ({ id: d.id, m: d.data, name: ing.byId.get(d.id)?.name ?? d.id })).sort((a, b) => a.name.localeCompare(b.name));
   const storeName = (id: string) => stores.docs?.find((x) => x.id === id)?.data.name ?? "a deleted store";
   const live = useLivePrices(hh.data?.pcxStoreId);
@@ -55,7 +61,29 @@ function BrandsPage() {
 
   return (
     <SettingsPage title="Brands" wide>
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+        <Card className="gap-3" ref={formRef} data-testid="brand-form">
+          <CardTitle>{editing?.m ? `Edit ${editing.ingredient.name}` : "Add a brand"}</CardTitle>
+          {hh.data ? <PcxStatusLine hid={hh.id} /> : null}
+          <MappingForm
+            key={editing ? `${editing.ingredient.id}:${editing.m ? "e" : "n"}` : "new"}
+            hid={hh.id}
+            pcxStoreId={hh.data?.pcxStoreId}
+            pcxStoreName={hh.data?.pcxStoreName}
+            uid={s.user.uid}
+            ingredients={ing.list ?? []}
+            initial={editing}
+            stores={(stores.docs ?? []).map((x) => ({ id: x.id, name: x.data.name, kind: x.data.kind }))}
+            defaultStoreId={hh.data?.defaultStoreId}
+            onCancel={editing ? () => setEditing(null) : undefined}
+            onSave={async (ingredientId, m) => {
+              // Shown at once; only a failure comes back (M23).
+              void saveMapping(hh.id, ingredientId, m, s.user.uid, mappings.docs?.find((d) => d.id === ingredientId)?.data).catch((e) => notify({ kind: "error", message: `Couldn't save ${m.productName}: ${(e as Error).message}` }));
+              notify({ kind: "success", message: `Saved ${m.productName}` });
+              setEditing(null);
+            }}
+          />
+        </Card>
         <Card className="gap-0 overflow-hidden p-0">
           <div className="flex flex-col gap-1 p-3.5">
             <CardTitle>Brands</CardTitle>
@@ -85,7 +113,7 @@ function BrandsPage() {
                   ) : null}
                   {dealOf(r.m) ? <DealChip deal={dealOf(r.m)!} usual className="mt-0.5" /> : null}
                 </span>
-                <Button size="sm" variant="secondary" className="shadow-hard-sm" onClick={() => setEditing({ ingredient: ing.byId.get(r.id) ?? ({ id: r.id, name: r.name } as IngredientEntry), m: r.m })} aria-label={`Edit brand for ${r.name}`}>
+                <Button size="sm" variant="secondary" className="shadow-hard-sm" onClick={() => edit({ ingredient: ing.byId.get(r.id) ?? ({ id: r.id, name: r.name } as IngredientEntry), m: r.m })} aria-label={`Edit brand for ${r.name}`}>
                   Edit
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => void deleteMapping(hh.id, r.id).catch(() => notify({ kind: "error", message: "Couldn't delete the brand" }))} aria-label={`Delete brand for ${r.name}`}>
@@ -94,28 +122,6 @@ function BrandsPage() {
               </li>
             ))}
           </ul>
-        </Card>
-        <Card className="gap-3">
-          <CardTitle>{editing?.m ? `Edit ${editing.ingredient.name}` : "Add a brand"}</CardTitle>
-          {hh.data ? <PcxStatusLine hid={hh.id} /> : null}
-          <MappingForm
-            key={editing ? `${editing.ingredient.id}:${editing.m ? "e" : "n"}` : "new"}
-            hid={hh.id}
-            pcxStoreId={hh.data?.pcxStoreId}
-            pcxStoreName={hh.data?.pcxStoreName}
-            uid={s.user.uid}
-            ingredients={ing.list ?? []}
-            initial={editing}
-            stores={(stores.docs ?? []).map((x) => ({ id: x.id, name: x.data.name, kind: x.data.kind }))}
-            defaultStoreId={hh.data?.defaultStoreId}
-            onCancel={editing ? () => setEditing(null) : undefined}
-            onSave={async (ingredientId, m) => {
-              // Shown at once; only a failure comes back (M23).
-              void saveMapping(hh.id, ingredientId, m, s.user.uid, mappings.docs?.find((d) => d.id === ingredientId)?.data).catch((e) => notify({ kind: "error", message: `Couldn't save ${m.productName}: ${(e as Error).message}` }));
-              notify({ kind: "success", message: `Saved ${m.productName}` });
-              setEditing(null);
-            }}
-          />
         </Card>
       </div>
     </SettingsPage>

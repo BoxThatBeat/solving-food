@@ -5,7 +5,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   applyCollection,
   optionCount,
+  recipeIdsInPlan,
   SORT_LABELS,
+  splitInPlan,
   tagCounts,
   toSearchParams,
   type CollectionSearch,
@@ -22,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { RecipeCard } from "./RecipeCard";
 import { AddWithGemini } from "./AddWithGemini";
 import { usePlanModel } from "@/data/planModel";
+import { usePlanItems } from "@/data/plan";
 import { DuplicateReviewSheet } from "./DuplicateReview";
 import { useCreateMeal } from "@/components/plan/plan-sheet-context";
 import { useSuggestions } from "@/data/suggestions";
@@ -56,6 +59,10 @@ export function RecipeBrowser({
   const nut = useNutritionSearch();
   const result = React.useMemo(() => applyCollection(all, nut(search), factsOf, matches), [all, search, factsOf, matches, nut]);
   const tags = React.useMemo(() => tagCounts(all), [all]);
+  // R4.43: what's in this period's or the next period's plan goes to "Already in plan" at the bottom.
+  const nextItems = usePlanItems(hh.id, plan.upcoming?.id ?? null);
+  const inPlanIds = React.useMemo(() => recipeIdsInPlan([...plan.items, ...(nextItems.docs ?? [])].map((i) => i.data)), [plan.items, nextItems.docs]);
+  const split = React.useMemo(() => splitInPlan(result.items, inPlanIds), [result.items, inPlanIds]);
   const params = toSearchParams(search);
 
   const onSearchChange = React.useCallback(
@@ -87,6 +94,15 @@ export function RecipeBrowser({
   });
 
   const pendingCount = pending.docs?.length ?? 0;
+  const gridClass = cn(
+    "m-0 grid list-none gap-x-3 gap-y-3.5 p-0",
+    compact ? "grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))]" : "grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))]",
+  );
+  const card = (r: (typeof result.items)[number]) => (
+    <li key={r.id} className="min-w-0" data-card-id={r.id}>
+      <RecipeCard recipe={r} facts={factsOf(r.id)} selected={r.id === selectedId} search={params} onFavourite={(on) => fav(r.id, r.title, on)} onPlan={openCreateMeal ? () => openCreateMeal({ recipeIds: [r.id] }) : undefined} />
+    </li>
+  );
   const sortLabel = SORT_LABELS[search.sort ?? "suggested"].toLowerCase();
 
   return (
@@ -164,22 +180,26 @@ export function RecipeBrowser({
           </button>
         </EmptyState>
       ) : (
-        <SettlingGrid
-          busy={resorting}
-          label="Recipes"
-          count={result.items.length || 6}
-          skeleton={<RecipeCardSkeleton />}
-          className={cn(
-            "m-0 grid list-none gap-x-3 gap-y-3.5 p-0",
-            compact ? "grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))]" : "grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))]",
-          )}
-        >
-          {result.items.map((r) => (
-            <li key={r.id} className="min-w-0" data-card-id={r.id}>
-              <RecipeCard recipe={r} facts={factsOf(r.id)} selected={r.id === selectedId} search={params} onFavourite={(on) => fav(r.id, r.title, on)} onPlan={openCreateMeal ? () => openCreateMeal({ recipeIds: [r.id] }) : undefined} />
-            </li>
-          ))}
-        </SettlingGrid>
+        <>
+          {split.rest.length || !split.inPlan.length ? (
+            <SettlingGrid busy={resorting} label="Recipes" count={split.rest.length || 6} skeleton={<RecipeCardSkeleton />} className={gridClass}>
+              {split.rest.map(card)}
+            </SettlingGrid>
+          ) : null}
+          {split.inPlan.length ? (
+            <section aria-labelledby="in-plan-h" className="flex flex-col gap-2.5" data-testid="already-in-plan">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-t-2 border-line pt-3">
+                <h2 id="in-plan-h" className="m-0 font-display text-[1.1875rem] font-extrabold">
+                  Already in plan
+                </h2>
+                <span className="tabular-nums text-[0.65625rem] font-bold text-sub">This period or the next · {split.inPlan.length}</span>
+              </div>
+              <SettlingGrid busy={resorting} label="Already in plan" count={split.inPlan.length} skeleton={<RecipeCardSkeleton />} className={gridClass}>
+                {split.inPlan.map(card)}
+              </SettlingGrid>
+            </section>
+          ) : null}
+        </>
       )}
       <DuplicateReviewSheet open={!!reviewOpen} onOpenChange={setReview} />
     </CollectionView>

@@ -1,6 +1,6 @@
 # Solving Food — Product Requirements
 
-> Status: Draft v0.17 · Source: `THOUGHTS.md` + answered open questions + owner reviews · Last updated: 2026-12-05
+> Status: Draft v0.18 · Source: `THOUGHTS.md` + answered open questions + owner reviews · Last updated: 2026-12-05
 
 ---
 
@@ -103,6 +103,7 @@ Orders go in before a period starts, so the next period can be planned and order
 - **R4.5** Recipe cards show stats such as *"You've made this 14 times"*, the last time it was cooked, and the household's average rating. A recipe the household has never cooked shows no stats line on its card or on its recipe page (no "never cooked" or "0×").
 - **R4.6** Users can **favourite** recipes and meals. Favourites belong to the household. They're also how a household keeps track of its own recipes (e.g. family recipes), since there are no private recipes.
 - **R4.7** The same filter and sort component is used everywhere a list of recipes or meals appears: Recipes, Plan, Meals, and History.
+- **R4.43** **Already in plan** (M32, owner request). On the Recipes page, a recipe that is in this period's or the next period's plan (a meal not skipped, cooked or not) is never in the main list: it sits in its own section, **Already in plan**, at the very bottom, whatever the search, filters and sort. The section lists the planned recipes that match the search and filters, in the sort's order, and is left out when there are none.
 
 ### 4.2 Recipe Detail & Cooking View
 
@@ -288,7 +289,7 @@ Orders go in before a period starts, so the next period can be planned and order
 - **R8.5** Expiry is tracked **per purchase**: two cartons of milk bought on different days have different expiry dates. Each purchase gets an **expected expiry date** (or none, for items that don't expire), estimated from the ingredient type and where it's stored. Items are visibly flagged as fresh, use soon, or expired.
 - **R8.6** **Freezing.** Users can mark some or all of an item as frozen. The app stores both the original and the frozen expiry estimate and shows whichever applies. Thawing is supported too.
 - **R8.7** **Transaction history.** Tapping an item shows the changes behind its number: purchases, meals cooked, corrections, freezes, and discards, each with a date and who did it. Long histories load more as the user scrolls.
-- **R8.8** **Manual corrections** are always available ("I actually have ~500 g left", "used it up or threw it out"). The user can type an amount or use quick-adjust buttons (e.g. ±5 g / ±25 g, or the equivalent step for the measurement), then press **Apply**. On a phone the amount box and Apply share a row and the units sit under them, so the whole number is always visible (M31). Each purchase also has **Used / threw out**.
+- **R8.8** **Manual corrections** are always available ("I actually have ~500 g left", "used it up or threw it out"). The user can type an amount or use quick-adjust buttons (e.g. ±5 g / ±25 g, or the equivalent step for the measurement), then press **Apply**. The amount box and its unit buttons are the ones **Add to supply** uses (M32): the same units (g, kg, oz, lb; ml, l, cups, tbsp, tsp; count) and the same layout, the box taking the row and the units wrapping beside or under it, so the whole number is always visible; typed in cups, spoons, ounces or pounds, a line under it says what that is in Supply's unit; **Apply** sits under the quick-adjust buttons. Each purchase also has **Used / threw out**.
 - **R8.9** **Discarded food is recorded** for internal waste tracking, but waste stats are not shown to users. Since nothing tells food used up from food thrown out (M31), they are one action, **Used / threw out**.
 - **R8.10** Supply shows exact amounts. It doesn't show any "confidence" or uncertainty indicator.
 - **R8.11** Supply tracks **leftovers** (prepared portions) as well as raw ingredients.
@@ -338,7 +339,7 @@ Everything here belongs to the household except the theme, which is per user.
 - **R11.4** **Protein and fibre goals** per meal type (R6.14, R6.26), and the switch that turns protein and fibre tracking on or off (R6.27), on their own **Nutrition goals** page (moved off Preferences in M20).
 - **R11.5** **Plan period** length in days, and **Restart period** (R3.1).
 - **R11.6** **Budget** for planned meals per period.
-- **R11.7** **Brand mappings** and **stores** (dedicated page, §7).
+- **R11.7** **Brand mappings** and **stores** (dedicated page, §7). On Settings → Brands the **Add a brand** form comes first, above the list of brands already added (left of it on a wide screen), and **Edit** on a row brings the form into view (M32).
 - **R11.8** **Household members**: invite by email or by name (R2.4), remove members, leave the household (with the last-member warning, R2.13).
 - **R11.9** **Theme (per user).** The accent colour. The app uses Catppuccin **Latte** only (changed in M9, owner's review: the flavour picker is gone and the flavour isn't shown; a flavour chosen before is read as Latte).
 - **R11.10** **Download & import household data.** A **Download household data** button saves a file with all of the household's data (supply and its history, plans, grocery lists, cook history, ratings, favourites, notes, and settings) plus the recipes and meals it uses. An **Import household data** button loads such a file into the current household, after a warning that it **replaces** the household's existing data. Members aren't changed by an import.

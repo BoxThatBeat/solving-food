@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collectionSearchSchema } from "./collectionSchema";
-import { activeFilterCount, applyCollection, withoutNutrition, isSideOnly, mealTypesOf, needsIngredients, plannedMealTypesOf, NO_FACTS, optionCount, passes, tagCounts, taxonomyLabel, toSearchParams, type HouseholdFacts } from "./collection";
+import { activeFilterCount, applyCollection, withoutNutrition, isSideOnly, mealTypesOf, needsIngredients, plannedMealTypesOf, NO_FACTS, recipeIdsInPlan, splitInPlan, optionCount, passes, tagCounts, taxonomyLabel, toSearchParams, type HouseholdFacts } from "./collection";
 import type { RecipeSummary } from "./recipe";
 
 function r(id: string, over: Partial<RecipeSummary> = {}): RecipeSummary {
@@ -185,5 +185,27 @@ describe("stub recipes and planned meal types (M24)", () => {
     expect(plannedMealTypesOf({ tags: ["appetizer", "vegetables"] })).toEqual(["snack"]);
     expect(plannedMealTypesOf({ tags: ["pork"] })).toEqual(["dinner"]);
     expect(plannedMealTypesOf({ tags: ["side"] })).toEqual([]);
+  });
+});
+
+describe("Already in plan (R4.43)", () => {
+  it("collects the recipes of meals not skipped, from any number of periods", () => {
+    const ids = recipeIdsInPlan([
+      { kind: "meal", status: "planned", recipes: [{ recipeId: "a" }, { recipeId: "b" }] },
+      { kind: "meal", status: "cooked", recipes: [{ recipeId: "c" }] },
+      { kind: "meal", status: "skipped", recipes: [{ recipeId: "d" }] },
+      { kind: "leftover", status: "planned", recipes: [{ recipeId: "e" }] },
+      { kind: "out", status: "planned" },
+      { status: "planned", recipes: [{ recipeId: "f" }] },
+    ]);
+    expect([...ids].sort()).toEqual(["a", "b", "c", "f"]);
+  });
+
+  it("moves the planned ones to their own list, each in the order it came", () => {
+    const items = ["r1", "p1", "r2", "p2", "r3"].map((id) => ({ id }));
+    const { rest, inPlan } = splitInPlan(items, new Set(["p2", "p1", "zz"]));
+    expect(rest.map((r) => r.id)).toEqual(["r1", "r2", "r3"]);
+    expect(inPlan.map((r) => r.id)).toEqual(["p1", "p2"]);
+    expect(splitInPlan(items, new Set()).inPlan).toEqual([]);
   });
 });

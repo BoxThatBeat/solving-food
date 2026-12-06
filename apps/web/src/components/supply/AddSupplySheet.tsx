@@ -10,8 +10,6 @@ import {
   localMidnight,
   STORAGE_LOCATIONS,
   toCanonical,
-  unitLabel,
-  type Measure,
   type StorageLocation,
 } from "@solving-food/core";
 import { Button } from "@/components/ui/button";
@@ -23,9 +21,9 @@ import { useNotify } from "@/components/notifications-context";
 import { useAllIngredients, type IngredientEntry } from "@/data/ingredients";
 import { sendCommand } from "@/data/supply";
 import { cn, numberOrZero } from "@/lib/utils";
-import { amountText, dateText, LOCATION_LABEL } from "./format";
+import { amountText, dateText, ENTRY_UNITS, LOCATION_LABEL } from "./format";
+import { AmountEntry } from "./AmountEntry";
 
-const UNITS: Record<Measure, string[]> = { weight: ["g", "kg", "oz", "lb"], volume: ["ml", "l", "cup", "tbsp", "tsp"], count: ["count"] };
 
 export function AddSupplySheet({ open, onOpenChange, hid, uid, tz, nowMs }: { open: boolean; onOpenChange: (o: boolean) => void; hid: string; uid: string; tz: string; nowMs: number }) {
   return (
@@ -47,7 +45,7 @@ function AddSupplyBody({ hid, uid, tz, nowMs, close }: { hid: string; uid: strin
   const today = localDate(nowMs, tz);
   const typical = pick ? estimateExpiry(pick.shelfLifeDays, location, nowMs, tz) : null;
   const dateOk = dating === null || (!!dating && dating >= today);
-  const units = pick ? enterableMeasures(pick).flatMap((m) => UNITS[m]) : [];
+  const units = pick ? enterableMeasures(pick).flatMap((m) => ENTRY_UNITS[m]) : [];
   // R12.3: blank is 0, which adds nothing (Add waits for an amount).
   const n = numberOrZero(amount);
   const canon = pick && n > 0 ? toCanonical(n, unit, pick) : null;
@@ -55,7 +53,7 @@ function AddSupplyBody({ hid, uid, tz, nowMs, close }: { hid: string; uid: strin
   const choose = (i: IngredientEntry) => {
     setPick(i);
     const first = enterableMeasures(i)[0] ?? "weight";
-    setUnit(UNITS[first][0]!);
+    setUnit(ENTRY_UNITS[first][0]!);
     setLocation(i.defaultLocation);
     setDating(null);
   };
@@ -92,16 +90,7 @@ function AddSupplyBody({ hid, uid, tz, nowMs, close }: { hid: string; uid: strin
           ) : null}
           <div className="flex flex-col gap-2">
             <SectionLabel id="add-amount">Amount</SectionLabel>
-            <div className="flex flex-wrap gap-2">
-              <Input aria-labelledby="add-amount" inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} className="min-w-0 flex-1 basis-32 tabular-nums text-[1.125rem] font-extrabold" />
-              <div role="group" aria-label="Unit" className="flex flex-wrap gap-1">
-                {units.map((u) => (
-                  <button key={u} type="button" aria-pressed={unit === u} onClick={() => setUnit(u)} className={cn("min-h-11 min-w-11 cursor-pointer rounded-ui border-2 border-line px-3 tabular-nums text-[0.8125rem] font-extrabold", unit === u ? "bg-acc text-onc" : "bg-base text-ink")}>
-                    {u === "count" ? "count" : unitLabel(u, 2)}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <AmountEntry labelId="add-amount" value={amount} onChange={setAmount} units={units} unit={unit} onUnit={setUnit} />
             {canon && !canon.ok ? <span className="text-[0.75rem] font-bold text-ink">This ingredient can't be entered that way.</span> : null}
             {canon?.ok ? <span className="tabular-nums text-[0.6875rem] font-semibold text-sub">= {amountText(canon.canonicalAmount, { canonicalUnit: pick.canonicalUnit, unitWeightG: pick.unitWeightG })}</span> : null}
           </div>

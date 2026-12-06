@@ -265,8 +265,10 @@ test.describe("supply-based browsing (M3)", () => {
     // 1 kg rice, but a planned rice dinner takes 400 g: 600 g left still covers it. 900 g lentils, no onion: ~90 %.
     await seedSupply(household.hid, "jasmine-rice", [{ amount: 1000, location: "pantry", expiresInDays: 300 }]);
     await seedSupply(household.hid, "dried-red-lentil", [{ amount: 900, location: "pantry", expiresInDays: 300 }]);
+    // The planned rice dinner is another recipe: a planned one sits in Already in plan, not this list (R4.43).
+    const planned = await makePlanRecipe("Planned rice dinner", { lines: "Boil @jasmine rice{400%g}." });
     const pid = await seedPeriod(household.hid);
-    await seedPlanItem(household.hid, pid, [full.id]);
+    await seedPlanItem(household.hid, pid, [planned.id]);
     const r = new RecipesPage(page);
     await r.goto(`?q=${encodeURIComponent(`Pantry ${tag}`)}`);
     await expect(r.card(full.title).getByTestId("can-make")).toBeVisible();
@@ -319,4 +321,29 @@ test.describe("meal type and side recipes (M9)", () => {
     await expect(page.getByTestId("suggestion").filter({ hasText: main.title })).toHaveCount(1);
     await expect(page.getByTestId("suggestion").filter({ hasText: side.title })).toHaveCount(0);
   });
+});
+
+test("recipes in this period's or the next period's plan sit in Already in plan at the bottom, whatever the sort (R4.43)", { tag: ["@R4.43"] }, async ({ page, household }) => {
+  const { makePlanRecipe, seedPeriod, seedPlanItem } = await import("../pages/plan");
+  const { addDays } = await import("../../packages/core/src/index");
+  // A shared made-up word, so a search lists just these three.
+  const word = `Zp${Math.random().toString(36).slice(2, 7)}`;
+  const free = await makePlanRecipe(`${word} aaa free`, { lines: "Cook @jasmine rice{200%g}." });
+  const now = await makePlanRecipe(`${word} bbb this week`, { lines: "Cook @jasmine rice{200%g}." });
+  const next = await makePlanRecipe(`${word} ccc next week`, { lines: "Cook @jasmine rice{200%g}." });
+  const pid = await seedPeriod(household.hid);
+  await seedPlanItem(household.hid, pid, [now.id]);
+  await seedPlanItem(household.hid, addDays(pid, 7), [next.id]);
+  const titles = (name: string) => async () => (await page.getByRole("list", { name }).getByRole("heading", { level: 3 }).allInnerTexts()).map((t) => t.trim());
+
+  for (const sort of ["name", "suggested"]) {
+    await page.goto(`/recipes?q=${word}&sort=${sort}`);
+    // In the sort's order: by name, or by score under Suggested.
+    const planned = sort === "name" ? [now.title, next.title] : expect.arrayContaining([now.title, next.title]);
+    await expect.poll(titles("Already in plan"), { timeout: 20_000 }).toEqual(planned);
+    await expect(page.getByRole("list", { name: "Already in plan" }).getByRole("listitem")).toHaveCount(2);
+    await expect.poll(titles("Recipes")).toEqual([free.title]);
+    await expect(page.getByRole("heading", { level: 2, name: "Already in plan" })).toBeVisible();
+    await expect(page.getByTestId("recipe-count")).toHaveText(/^3 of /);
+  }
 });

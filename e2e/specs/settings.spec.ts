@@ -140,11 +140,16 @@ test("stores: default stores exist, add one, make it the default, and route a ca
   await expect.poll(async () => (await adminDb.doc(`households/${household.hid}`).get()).data()!.defaultStoreId).toBe(market);
 });
 
-test("brand mappings: add one by hand; the grocery list uses its name and pack (R11.7, R7.3)", { tag: ["@R11.7", "@R7.3"] }, async ({ page, household }) => {
+test("brand mappings: the form above the list; add one by hand; the grocery list uses its name and pack (R11.7, R7.3)", { tag: ["@R11.7", "@R7.3"] }, async ({ page, household }) => {
   const r = await makePlanRecipe("Branded dinner");
   const pid = await seedPeriod(household.hid);
   await seedPlanItem(household.hid, pid, [r.id]);
   await page.goto("/settings/brands");
+  // M32: the form comes before the list (above it on a phone, left of it on a wide screen).
+  await expect(page.getByRole("list", { name: "Brand mappings" })).toBeVisible();
+  const form = (await page.getByTestId("brand-form").boundingBox())!;
+  const list = (await page.getByRole("list", { name: "Brand mappings" }).boundingBox())!;
+  expect(form.y < list.y || form.x < list.x).toBe(true);
   await page.getByLabel("Ingredient").fill("baby spin");
   await page.getByRole("option", { name: /baby spinach/i }).first().click();
   await page.getByLabel("Product", { exact: true }).fill("Organic baby spinach clamshell");

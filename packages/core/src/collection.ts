@@ -260,3 +260,19 @@ export function withoutNutrition(s: CollectionSearch): CollectionSearch {
   void _f;
   return rest.sort && NUTRITION_SORTS.includes(rest.sort) ? { ...rest, sort: undefined } : rest;
 }
+
+/** The recipes in a plan (R4.43): meals not skipped, cooked or not. Eating out and leftovers name no recipe to cook. */
+export function recipeIdsInPlan(items: Iterable<{ kind?: string; status: string; recipes?: ReadonlyArray<{ recipeId: string }> }>): Set<string> {
+  const ids = new Set<string>();
+  for (const i of items) if ((i.kind ?? "meal") === "meal" && i.status !== "skipped") for (const r of i.recipes ?? []) ids.add(r.recipeId);
+  return ids;
+}
+
+/** Recipes already in this period's or the next period's plan go to their own section at the bottom (R4.43), whatever
+ * the search, filters or sort; both keep the collection's order. */
+export function splitInPlan<T extends { id: string }>(items: readonly T[], inPlan: ReadonlySet<string>): { rest: T[]; inPlan: T[] } {
+  const rest: T[] = [];
+  const planned: T[] = [];
+  for (const r of items) (inPlan.has(r.id) ? planned : rest).push(r);
+  return { rest, inPlan: planned };
+}

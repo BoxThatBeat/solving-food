@@ -37,6 +37,7 @@ ordered, checkable tasks with the files they touch, the tests that prove them, a
 | [M29-cooked-meals-leave-plan.md](M29-cooked-meals-leave-plan.md) | Cooked meals leave the plan | M28 (M3, M9) | Cook on a planned recipe's or saved meal's page cooks the plan item (its strip cell turns accent); cooked, eaten and skipped meals leave the Plan list (reviews in Pending reviews); mise en place Back to the recipe or the meal's list; prep tasks with ingredient amounts inline, scaled; Add to plan outside the Plan page chooses This period · Next period |
 | [M30-servings-snacks-score.md](M30-servings-snacks-score.md) | Servings, snacks, score | M29 (M5, M3) | Add to plan at the recipe's servings as written (no household default), snack recipes track no leftovers, the household suggestion score with each factor's points at the bottom of the recipe page |
 | [M31-move-used-expiry.md](M31-move-used-expiry.md) | Move, used, real expiry | M30 (M26, M3) | Owner request: Move to next period on the Plan and Grocery pages (with Undo), Used / threw out, Set the real date on an expired lot teaches the ingredient its shelf life, number boxes can be emptied (blank is 0), Supply's correction box readable on a phone |
+| [M32-in-plan-brands-amount.md](M32-in-plan-brands-amount.md) | Already in plan, brand form, one amount box | M31 | Owner request: recipes already in this or the next period's plan in their own section at the bottom of Recipes; Settings → Brands form above the list; Supply's correction box the same as Add to supply's |
 
 ## How to use these plans
 

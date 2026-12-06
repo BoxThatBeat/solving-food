@@ -310,16 +310,36 @@ test("Set the real date on an expired lot teaches the ingredient its shelf life;
   await expect(row.getByTestId("ledger")).toContainText(`Real date set · ${days} days in the fridge`);
 });
 
-test("the correction box shows the whole number on a phone; a blank box is 0 (R8.8, R12.3)", { tag: ["@R8.8", "@R12.3"] }, async ({ page, household }) => {
+test("the correction box is Add to supply's box: the same units, the whole number shows on a phone; a blank box is 0 (R8.8, R12.3)", { tag: ["@R8.8", "@R12.3"] }, async ({ page, household }) => {
   await seedSupply(household.hid, "jasmine-rice", [{ amount: 5000, location: "pantry", expiresInDays: 300 }], { label: "jasmine rice" });
   const supply = new SupplyPage(page);
   await supply.goto();
+  // The units Add to supply offers for rice…
+  await page.getByRole("button", { name: "+ Add" }).click();
+  const sheet = page.getByRole("dialog", { name: "Add to supply" });
+  await sheet.getByLabel("Ingredient").fill("jasmine ri");
+  await sheet.getByRole("option", { name: /jasmine rice/i }).first().click();
+  const addUnits = await sheet.getByRole("group", { name: "Unit" }).getByRole("button").allInnerTexts();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  // …are the correction's (M32), whatever unit it starts in.
   const row = await supply.open("Jasmine rice");
+  const units = row.getByRole("group", { name: "Unit" }).getByRole("button");
+  expect((await units.allInnerTexts()).sort()).toEqual([...addUnits].sort());
   const box = row.getByLabel("Correct it · I actually have");
   await box.fill("12500.25");
-  // Nothing is cut off, and the box isn't squeezed by the unit buttons and Apply.
+  // Nothing is cut off, and the box isn't squeezed by the unit buttons.
   expect(await box.evaluate((el: HTMLInputElement) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  expect((await box.boundingBox())!.width).toBeGreaterThan(160);
+  expect((await box.boundingBox())!.width).toBeGreaterThanOrEqual(128);
+  // Typed in a unit that isn't metric, it says what that is in Supply's unit before Apply.
+  await units.filter({ hasText: /^lb$/ }).click();
+  await box.fill("2");
+  await expect(row.getByText(/^= \d/)).toBeVisible();
+  await units.filter({ hasText: /^kg$/ }).click();
+  await expect(row.getByText(/^= \d/)).toHaveCount(0);
+  await box.fill("2.5");
+  await row.getByRole("button", { name: "Apply" }).click();
+  await expectSupply(household.hid, "jasmine-rice", 2500);
   // Deleting the number leaves the box blank (nothing snaps back); blank is 0, so Apply empties it.
   await box.fill("");
   await expect(box).toHaveValue("");

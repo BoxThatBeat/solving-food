@@ -16,6 +16,10 @@ import {
 } from "@solving-food/core";
 import type { SupplyItem } from "@/data/supply";
 
+/** The units an amount can be typed in, per measurement (stored in grams, ml or pieces): Add to supply and the
+ * correction (<AmountEntry>). */
+export const ENTRY_UNITS: Record<Measure, string[]> = { weight: ["g", "kg", "oz", "lb"], volume: ["ml", "l", "cup", "tbsp", "tsp"], count: ["count"] };
+
 export const LOCATION_LABEL: Record<StorageLocation, string> = { pantry: "Pantry", cupboard: "Cupboard", fridge: "Fridge", freezer: "Freezer" };
 
 export interface AmountUnit {

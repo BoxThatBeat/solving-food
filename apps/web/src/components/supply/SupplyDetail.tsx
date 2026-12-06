@@ -27,9 +27,10 @@ import { Stepper } from "@/components/ui/stepper";
 import { useNotify } from "@/components/notifications-context";
 import { sendCommand, useLedger, type StoredTx, type SupplyItem } from "@/data/supply";
 import type { IngredientEntry } from "@/data/ingredients";
-import { unitFor } from "./format";
+import { ENTRY_UNITS, unitFor } from "./format";
+import { AmountEntry } from "./AmountEntry";
 import { millis } from "@/data/plan";
-import { cn, numberOrZero } from "@/lib/utils";
+import { numberOrZero } from "@/lib/utils";
 import { ExpiryBadge } from "./shared";
 import { amountText, dateText, LOCATION_LABEL, type AmountUnit } from "./format";
 
@@ -207,9 +208,10 @@ function LotRow({ lot, item, ingredient, unit, hid, uid, tz, nowMs }: { lot: Led
   );
 }
 
-const ENTRY_UNITS: Record<Measure, string[]> = { weight: ["g", "oz"], volume: ["ml", "cup"], count: ["count"] };
+const METRIC = new Set(["g", "kg", "ml", "l", "count"]);
 
-/** <SupplyAdjust> (R8.8): "I actually have …" in any allowed measurement, ±5/±25 (or ±1), Apply → correctSupply. */
+/** <SupplyAdjust> (R8.8): "I actually have …" in any allowed measurement (the box Add to supply uses), ±5/±25 (or ±1),
+ * Apply → correctSupply. */
 function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; ingredient: IngredientEntry | undefined; unit: AmountUnit; hid: string; uid: string }) {
   const notify = useNotify();
   const current = recomputeAmount(item.lots);
@@ -234,12 +236,12 @@ function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; 
   // R12.3 (M31): a blank box is 0.
   const value = numberOrZero(text);
   const valid = Number.isFinite(value) && value >= 0;
+  const canon = !valid ? null : unit.portions ? { ok: true as const, canonicalAmount: value } : toCanonical(value, u, conv);
   const steps = u === "count" ? [-2, -1, 1, 2] : u === "g" || u === "ml" ? [-25, -5, 5, 25] : u === "kg" || u === "l" ? [-0.5, -0.1, 0.1, 0.5] : [-1, -0.5, 0.5, 1];
   const id = React.useId();
   const apply = () => {
-    if (!valid) return;
-    const c = unit.portions ? { ok: true as const, canonicalAmount: value } : toCanonical(value, u, conv);
-    if (!c.ok) return;
+    const c = canon;
+    if (!c?.ok) return;
     sendCommand(hid, uid, "correctSupply", { supplyId: item.id, target: c.canonicalAmount, ...(item.ingredientId ? { ingredientId: item.ingredientId } : {}), note: `I actually have ${amountText(c.canonicalAmount, unit)}` });
     notify({ kind: "success", message: `${item.label} corrected to ${amountText(c.canonicalAmount, unit)}` });
   };
@@ -252,24 +254,11 @@ function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; 
       }}
     >
       <SectionLabel id={id}>Correct it · I actually have</SectionLabel>
-      {/* M31: on a phone the box and Apply share the first row and the units go under them, so the number shows in full. */}
-      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-        <Input aria-labelledby={id} inputMode="decimal" placeholder="0" value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 tabular-nums text-[1.125rem] font-extrabold" aria-invalid={!valid || undefined} />
-        {units.length > 1 ? (
-          <div role="group" aria-label="Unit" className="order-last flex basis-full gap-1 sm:order-none sm:basis-auto">
-            {units.map((x) => (
-              <button key={x} type="button" aria-pressed={u === x} onClick={() => setU(x)} className={cn("min-h-11 min-w-11 cursor-pointer rounded-ui border-2 border-line px-2 tabular-nums text-[0.8125rem] font-extrabold", u === x ? "bg-acc text-onc" : "bg-base text-ink")}>
-                {x === "count" ? "×" : unitLabel(x, 2)}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <span className="tabular-nums text-[0.8125rem] font-bold">{unit.portions ? "portions" : u === "count" ? "×" : unitLabel(u, 2)}</span>
-        )}
-        <Button type="submit" disabled={!valid} className="flex-none">
-          Apply
-        </Button>
-      </div>
+      {/* M32: the same box and unit buttons as Add to supply; Apply under the quick adjustments. */}
+      <AmountEntry labelId={id} value={text} onChange={setText} units={units} unit={u} onUnit={setU} invalid={!valid} {...(unit.portions ? { unitText: () => "portions" } : {})} />
+      {canon && !canon.ok ? <span className="text-[0.75rem] font-bold text-ink">This ingredient can't be entered that way.</span> : null}
+      {/* Converted only from a unit that isn't metric: "12500.25 g = 13 kg" would read as a rounding mistake. */}
+      {canon?.ok && !METRIC.has(u) ? <span className="tabular-nums text-[0.6875rem] font-semibold text-sub">= {amountText(canon.canonicalAmount, unit)}</span> : null}
       <div className="grid grid-cols-4 gap-2">
         {steps.map((s) => (
           <Button
@@ -287,6 +276,9 @@ function SupplyAdjust({ item, ingredient, unit, hid, uid }: { item: SupplyItem; 
           </Button>
         ))}
       </div>
+      <Button type="submit" disabled={!canon?.ok} className="w-full sm:w-auto sm:self-start">
+        Apply
+      </Button>
     </form>
   );
 }

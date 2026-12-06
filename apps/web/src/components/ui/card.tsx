@@ -2,7 +2,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 /** Raised panel: base background, look-weight border, hard shadow. */
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div className={cn("bg-base text-ink border-bw rounded-ui shadow-hard p-3.5 flex flex-col gap-2.5", className)} {...props} />
   );

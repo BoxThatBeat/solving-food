@@ -114,7 +114,7 @@ test("use it up disappears once the list is ordered (R6.25)", { tag: ["@R6.25"] 
   await expect(page.getByTestId("use-it-up")).toHaveCount(0);
 });
 
-test("a recipe already in the plan is never suggested: the Suggested sort lists it at the very bottom (R6.11)", { tag: ["@R6.11"] }, async ({ page, household }) => {
+test("a recipe already in the plan is never suggested: on Recipes it is in Already in plan at the bottom (R6.11, R4.43)", { tag: ["@R6.11"] }, async ({ page, household }) => {
   // Both titles share a word, so a search shows just these two; the salmon one would rank first (its salmon expires).
   const word = `Zq${Math.random().toString(36).slice(2, 7)}`;
   const hot = await makePlanRecipe(`${word} salmon`, { lines: "Roast @salmon fillet{340%g} with @lemon{1}." });
@@ -127,7 +127,10 @@ test("a recipe already in the plan is never suggested: the Suggested sort lists 
 
   await seedPlanItem(household.hid, pid, [hot.id]);
   await page.reload();
-  await expect.poll(order, { timeout: 20_000 }).toEqual(["plain", "hot"]);
+  // M32 (R4.43): it's in its own "Already in plan" list at the bottom.
+  await expect.poll(order, { timeout: 20_000 }).toEqual(["plain"]);
+  await expect(page.getByRole("list", { name: "Already in plan" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Already in plan" })).toContainText(hot.title);
   // And the Plan page's Suggested row leaves it out.
   await new PlanPage(page).goto();
   await expect(page.getByTestId("suggestion").first()).toBeVisible({ timeout: 20_000 });
