@@ -346,3 +346,42 @@ test("the correction box is Add to supply's box: the same units, the whole numbe
   await row.getByRole("button", { name: "Apply" }).click();
   await expectSupply(household.hid, "jasmine-rice", 0);
 });
+
+test("an opened Supply item lists the planned recipes that use it, this period's and the next period's, with the amount each needs (R8.20)", { tag: ["@R8.20"] }, async ({ page, household }) => {
+  const chicken = await makePlanRecipe("Used in chicken"); // 600 g chicken thigh, 140 g spinach for 4
+  const greens = await makePlanRecipe("Used in greens", { lines: "Wilt @baby spinach{100%g}." });
+  const pid = await seedPeriod(household.hid);
+  await seedPlanItem(household.hid, pid, [chicken.id]);
+  await seedPlanItem(household.hid, addDays(localDate(Date.now(), TZ), 7), [greens.id], { servings: 8, mealType: "lunch", coverage: { lunch: 1 } });
+  await seedSupply(household.hid, "chicken-thigh", [{ amount: 1000, expiresInDays: 9 }], { label: "chicken thigh" });
+  await seedSupply(household.hid, "baby-spinach", [{ amount: 500, expiresInDays: 9 }], { label: "baby spinach" });
+  await seedSupply(household.hid, "dried-red-lentil", [{ amount: 300, expiresInDays: null }], { label: "dried red lentil" });
+  const supply = new SupplyPage(page);
+  await supply.goto();
+
+  const c = (await supply.open("Chicken thigh")).getByTestId("used-in");
+  await expect(c.getByTestId("used-in-row")).toHaveCount(1);
+  await expect(c.getByTestId("used-in-row")).toContainText(chicken.title);
+  await expect(c.getByTestId("used-in-row")).toContainText("Dinner · 4 servings");
+  await expect(c.getByTestId("used-in-row")).toContainText("600 g");
+
+  // The next period's meals too, marked; only what the plan uses, scaled to the meal's servings.
+  const s = (await supply.open("Baby spinach")).getByTestId("used-in");
+  await expect(s.getByTestId("used-in-row")).toHaveCount(2);
+  await expect(s.getByTestId("used-in-row").nth(0)).toContainText(chicken.title);
+  await expect(s.getByTestId("used-in-row").nth(0)).toContainText("140 g");
+  await expect(s.getByTestId("used-in-row").nth(0)).not.toContainText("Next period");
+  await expect(s.getByTestId("used-in-row").nth(1)).toContainText(greens.title);
+  await expect(s.getByTestId("used-in-row").nth(1)).toContainText("Lunch · 8 servings");
+  await expect(s.getByTestId("used-in-row").nth(1)).toContainText("Next period");
+  await expect(s.getByTestId("used-in-row").nth(1)).toContainText("200 g");
+
+  const l = (await supply.open("Dried red lentil")).getByTestId("used-in");
+  await expect(l).toContainText("No planned meal uses it.");
+  await expect(l.getByTestId("used-in-row")).toHaveCount(0);
+
+  // Each recipe is a link to its page.
+  await supply.open("Chicken thigh");
+  await supply.row("Chicken thigh").getByRole("link", { name: new RegExp(chicken.title) }).click();
+  await expect(page).toHaveURL(new RegExp(`/recipes/${chicken.id}`));
+});

@@ -112,6 +112,44 @@ export function needsFor(items: readonly PlanItemInput[], ctx: { recipes: BuildC
   return needs;
 }
 
+/** One planned meal's use of an ingredient (R8.20, R7.22): a recipe on the meal, or a side when `recipeId` is absent. */
+export interface IngredientUse {
+  planItemId: string;
+  recipeId?: string;
+  /** Canonical amount for the meal's servings; 0 when the recipe gives none ("to taste"). */
+  amount: number;
+  /** Every line of the recipe that names it is optional. */
+  optional: boolean;
+}
+
+/**
+ * Where each ingredient is used by the planned, uncooked items: one entry per recipe on a meal (its lines summed) and
+ * one per side, in plan order. Unlike `needsFor` it keeps free-use, optional and amount-less lines: they are used, they
+ * just aren't bought or deducted by amount.
+ */
+export function usesFor(items: readonly PlanItemInput[], ctx: { recipes: BuildContext["recipes"] }): Map<string, IngredientUse[]> {
+  const uses = new Map<string, IngredientUse[]>();
+  const push = (id: string, u: IngredientUse) => uses.set(id, [...(uses.get(id) ?? []), u]);
+  for (const it of items) {
+    if (it.status !== "planned") continue;
+    for (const ref of it.recipes) {
+      const r = ctx.recipes(ref.recipeId);
+      if (!r) continue;
+      const factor = r.servings > 0 ? (it.servings * ref.servingsMultiplier) / r.servings : 0;
+      const own = new Map<string, IngredientUse>();
+      for (const line of r.ingredients) {
+        const u = own.get(line.ingredientId) ?? { planItemId: it.id, recipeId: ref.recipeId, amount: 0, optional: true };
+        u.amount += Math.max(0, line.canonicalAmount) * factor;
+        u.optional &&= line.optional;
+        own.set(line.ingredientId, u);
+      }
+      for (const [id, u] of own) push(id, { ...u, amount: round3(u.amount) });
+    }
+    for (const side of it.sides ?? []) push(side.ingredientId, { planItemId: it.id, amount: round3(Math.max(0, side.portion) * it.servings), optional: false });
+  }
+  return uses;
+}
+
 function clean(n: number, digits = 2): string {
   return Number(n.toFixed(digits)).toString();
 }

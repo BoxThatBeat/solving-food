@@ -1,4 +1,4 @@
-// A supply item's detail (PRD R8.5–R8.9, R8.15; prototype sheet "sup"): its purchases (lots) with expiry and
+// A supply item's detail (PRD R8.5–R8.9, R8.15, R8.20; prototype sheet "sup"): the planned meals that use it, its purchases (lots) with expiry and
 // location, freeze / thaw with an amount, Used / threw out (a discard), the <SupplyAdjust> correction, and the
 // <LedgerList> of changes.
 // Every change is a command (TECHNICAL_SPECS §6); the shown numbers include pending commands.
@@ -32,6 +32,8 @@ import { AmountEntry } from "./AmountEntry";
 import { millis } from "@/data/plan";
 import { numberOrZero } from "@/lib/utils";
 import { ExpiryBadge } from "./shared";
+import { UsedInPlan } from "@/components/plan/UsedInPlan";
+import { usePlanUses } from "@/data/planUses";
 import { amountText, dateText, LOCATION_LABEL, type AmountUnit } from "./format";
 
 export function SupplyDetail({
@@ -58,6 +60,7 @@ export function SupplyDetail({
   const lots = [...item.lots].sort((a, b) => (activeExpiry(a) ?? Infinity) - (activeExpiry(b) ?? Infinity));
   return (
     <div className="flex flex-col gap-3">
+      {item.ingredientId ? <SupplyUsedIn ingredientId={item.ingredientId} unit={unit} /> : null}
       <SectionLabel hint={item.pending ? "Syncing…" : undefined}>Purchases · expiry per purchase</SectionLabel>
       {lots.length ? (
         <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Purchases">
@@ -77,6 +80,12 @@ export function SupplyDetail({
       <LedgerList hid={hid} supplyId={item.id} unit={unit} tz={tz} members={members} limitTo={ledgerLimit} />
     </div>
   );
+}
+
+/** R8.20: the planned meals (this period's, then the next period's) that use the ingredient. */
+function SupplyUsedIn({ ingredientId, unit }: { ingredientId: string; unit: AmountUnit }) {
+  const { uses, loading } = usePlanUses("both");
+  return <UsedInPlan rows={uses.get(ingredientId) ?? []} loading={loading} format={(a) => amountText(a, unit)} showPeriod />;
 }
 
 function LotRow({ lot, item, ingredient, unit, hid, uid, tz, nowMs }: { lot: LedgerLot; item: SupplyItem; ingredient: IngredientEntry | undefined; unit: AmountUnit; hid: string; uid: string; tz: string; nowMs: number }) {

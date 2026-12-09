@@ -320,3 +320,49 @@ test("the Quantity box can be emptied: blank is 0, and Add waits for a number (R
   await expect(line(page, "Apples")).toContainText("×3");
   await expect(qty).toHaveValue("1");
 });
+
+test("a grocery line opens to the recipes in the viewed period's plan that use its ingredient (R7.22)", { tag: ["@R7.22"] }, async ({ page, household }) => {
+  const chicken = await makePlanRecipe("Line chicken"); // 600 g chicken thigh, 140 g spinach, olive oil for 4
+  const greens = await makePlanRecipe("Line greens", { lines: "Wilt @baby spinach{100%g}." });
+  const pid = await seedPeriod(household.hid);
+  await seedPlanItem(household.hid, pid, [chicken.id], { servings: 8 });
+  await seedPlanItem(household.hid, addDays(localDate(Date.now(), TZ), 7), [greens.id]);
+  await gotoGrocery(page);
+
+  // Closed until its name is pressed; the panel sits under the line, like a Supply row.
+  const ch = line(page, "Chicken thigh");
+  await expect(ch.getByTestId("used-in")).toHaveCount(0);
+  await ch.getByTestId("grocery-line-toggle").click();
+  await expect(ch.getByTestId("grocery-line-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(ch.getByTestId("used-in-row")).toHaveCount(1);
+  await expect(ch.getByTestId("used-in-row")).toContainText(chicken.title);
+  await expect(ch.getByTestId("used-in-row")).toContainText("Dinner · 8 servings");
+  await expect(ch.getByTestId("used-in-row")).toContainText("1.2 kg");
+  await expect(ch.getByRole("link", { name: new RegExp(chicken.title) })).toHaveAttribute("href", new RegExp(`/recipes/${chicken.id}`));
+
+  // One line open at a time in a store; this period's list names this period's meals only.
+  const sp = line(page, "Baby spinach");
+  await sp.getByTestId("grocery-line-toggle").click();
+  await expect(ch.getByTestId("used-in")).toHaveCount(0);
+  await expect(sp.getByTestId("used-in-row")).toHaveCount(1);
+  await expect(sp.getByTestId("used-in-row")).toContainText(chicken.title);
+  // A staple that planned meals use (free-use olive oil) names them too.
+  await line(page, /olive oil/i).getByTestId("grocery-line-toggle").click();
+  await expect(line(page, /olive oil/i).getByTestId("used-in-row")).toContainText(chicken.title);
+  await line(page, /olive oil/i).getByTestId("grocery-line-toggle").click();
+  await expect(line(page, /olive oil/i).getByTestId("used-in")).toHaveCount(0);
+
+  // A line typed by hand names no ingredient: nothing to open.
+  await page.getByLabel("Add any food item").fill("Birthday candles");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(line(page, "Birthday candles")).toBeVisible();
+  await expect(line(page, "Birthday candles").getByTestId("grocery-line-toggle")).toHaveCount(0);
+
+  // The next period's list names the next period's meals.
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: /^Next period/ }).click();
+  await expect(page.getByText("Building the list…")).toHaveCount(0, { timeout: 20_000 });
+  await line(page, "Baby spinach").getByTestId("grocery-line-toggle").click();
+  await expect(line(page, "Baby spinach").getByTestId("used-in-row")).toHaveCount(1);
+  await expect(line(page, "Baby spinach").getByTestId("used-in-row")).toContainText(greens.title);
+  await expect(line(page, "Baby spinach").getByTestId("used-in-row")).toContainText("100 g");
+});

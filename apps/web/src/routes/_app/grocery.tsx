@@ -45,6 +45,8 @@ import { DealChip } from "@/components/DealChip";
 import { Badge } from "@/components/ui/chip";
 import { addLine, addManualItem, dismissStaple, syncDraft, millis, orderDraft, removeItem, setLineRemoved, tickItem, undoOrder, type StoredList } from "@/data/plan";
 import { usePlanModel, useViewModel } from "@/data/planModel";
+import { usePlanUses, type PlanUse } from "@/data/planUses";
+import { UsedInPlan } from "@/components/plan/UsedInPlan";
 import { ReceiveSheet } from "@/components/grocery/ReceiveSheet";
 import { searchIngredients, useAllIngredients, type IngredientEntry } from "@/data/ingredients";
 import { useReadySession } from "@/session/useSession";
@@ -67,6 +69,8 @@ function GroceryPage() {
   const current = usePlanModel();
   const m = useViewModel(view);
   const draftId = m.draftId;
+  // M33 (R7.22): the viewed period's planned meals that use each line's ingredient, under the line when it's opened.
+  const planUses = usePlanUses(view);
   const draftItems = m.draft.data?.items;
   const [fallback, setFallback] = React.useState<{ text: string; storeId: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -252,6 +256,7 @@ function GroceryPage() {
               ingredients={m.ingredients}
               deals={m.deals}
               swapHints={swapHints}
+              uses={planUses}
               onTick={(id, on) => tick(draftId, id, on)}
               onRemove={(id) => void remove(id)}
               footer={
@@ -346,6 +351,7 @@ function GroceryPage() {
                 list={l.data}
                 stores={m.stores}
                 ingredients={m.ingredients}
+                uses={planUses}
                 receiving={receivingIds.has(l.id)}
                 onReceive={() => setReceiving(l.id)}
                 onTick={(id, on) => tick(l.id, id, on)}
@@ -399,6 +405,7 @@ function StoreCard({
   ingredients,
   deals,
   swapHints,
+  uses,
   onTick,
   onRemove,
   footer,
@@ -411,6 +418,8 @@ function StoreCard({
   deals?: ReadonlyMap<string, PriceDeal>;
   /** M28 (R7.20): a substitute already in Supply, by the line's ingredient ID (the draft's lines only): its name. */
   swapHints?: ReadonlyMap<string, string>;
+  /** M33 (R7.22): the planned meals that use each ingredient; a line with an ingredient opens to show them. */
+  uses?: { uses: ReadonlyMap<string, PlanUse[]>; loading: boolean };
   onTick: (id: string, on: boolean) => void;
   onRemove?: (id: string) => void;
   footer?: React.ReactNode;
@@ -418,6 +427,8 @@ function StoreCard({
 }) {
   const total = lines.reduce((a, [, it]) => a + (it.estPriceCents ?? 0), 0);
   const unknown = lines.filter(([, it]) => it.estPriceCents === null).length;
+  const [open, setOpen] = React.useState<string | null>(null);
+  const uid = React.useId();
   return (
     <section aria-label={store.name} className="flex flex-col overflow-hidden rounded-ui border-bw bg-base shadow-hard" data-testid={`store-${store.kind}`}>
       <header className="flex items-start justify-between gap-2 bg-ink px-3.5 py-2.5 text-base">
@@ -431,14 +442,22 @@ function StoreCard({
         </span>
       </header>
       <ul className="m-0 list-none p-0">
-        {lines.map(([id, it], i) => (
+        {lines.map(([id, it], i) => {
+          // M33 (R7.22): a line with an ingredient opens, like a Supply row, to the planned meals that use it.
+          const expandable = !!uses && !!it.ingredientId;
+          const isOpen = expandable && open === id;
+          const panelId = `${uid}-${id}`;
+          const Text = expandable ? "button" : "span";
+          const textProps = expandable ? { type: "button" as const, onClick: () => setOpen(isOpen ? null : id), "aria-expanded": isOpen, "aria-controls": panelId, "data-testid": "grocery-line-toggle" } : {};
+          return (
           <React.Fragment key={id}>
           {(it.source === "staple" || it.source === "cadence") && (i === 0 || (lines[i - 1]![1].source !== "staple" && lines[i - 1]![1].source !== "cadence")) ? (
             <li aria-hidden className="border-t-2 border-line bg-mantle px-3.5 py-1 tabular-nums text-[0.5625rem] font-bold tracking-[0.03rem] first:border-t-0" data-testid="staples-divider">
               Staples
             </li>
           ) : null}
-          <li className={cn("flex items-center gap-2.5 border-t-2 border-line px-3.5 py-2 first:border-t-0", it.checked && "bg-mantle")} data-testid="grocery-line">
+          <li className={cn("border-t-2 border-line first:border-t-0", (it.checked || isOpen) && "bg-mantle")} data-testid="grocery-line">
+          <div className="flex items-center gap-2.5 px-3.5 py-2">
             <button
               type="button"
               role="checkbox"
@@ -449,7 +468,7 @@ function StoreCard({
             >
               {it.checked ? <Check aria-hidden className="size-4" strokeWidth={4} /> : null}
             </button>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <Text {...textProps} className={cn("flex min-w-0 flex-1 flex-col gap-0.5 text-left text-ink", expandable && "min-h-11 cursor-pointer justify-center bg-transparent p-0")}>
               <span className={cn("text-[0.9375rem] leading-tight font-extrabold", it.checked && "line-through decoration-2")}>
                 {it.productName}
                 {it.packLabel && !it.productName.includes(it.packLabel) ? `, ${it.packLabel}` : ""}
@@ -461,7 +480,7 @@ function StoreCard({
                   Have {swapHints.get(it.ingredientId)}
                 </Badge>
               ) : null}
-            </span>
+            </Text>
             <span className="flex flex-none flex-col items-end">
               <span className="tabular-nums text-[0.8125rem] font-extrabold">×{it.packs}</span>
               <span className="tabular-nums text-[0.625rem] font-semibold text-sub">{it.estPriceCents === null ? "price ?" : formatCents(it.estPriceCents)}</span>
@@ -471,16 +490,23 @@ function StoreCard({
                 <X aria-hidden className="size-4" strokeWidth={3} />
               </button>
             ) : null}
+          </div>
+          {isOpen ? (
+            <div id={panelId} className="border-t-2 border-dashed border-line px-3.5 pt-2.5 pb-3">
+              <UsedInPlan rows={uses!.uses.get(it.ingredientId!) ?? []} loading={uses!.loading} format={(a) => formatCanonical(a, it.measure || "g", ingredients.get(it.ingredientId!)?.unitWeightG)} />
+            </div>
+          ) : null}
           </li>
           </React.Fragment>
-        ))}
+          );
+        })}
       </ul>
       {footer}
     </section>
   );
 }
 
-function OrderedList({ id, list, stores, ingredients, onTick, onUndo, onReceive, receiving }: { id: string; list: StoredList; stores: readonly StoreEntry[]; ingredients: ReadonlyMap<string, IngredientEntry>; onTick: (id: string, on: boolean) => void; onUndo: () => void; onReceive: () => void; receiving: boolean }) {
+function OrderedList({ id, list, stores, ingredients, uses, onTick, onUndo, onReceive, receiving }: { id: string; list: StoredList; stores: readonly StoreEntry[]; ingredients: ReadonlyMap<string, IngredientEntry>; uses: { uses: ReadonlyMap<string, PlanUse[]>; loading: boolean }; onTick: (id: string, on: boolean) => void; onUndo: () => void; onReceive: () => void; receiving: boolean }) {
   const at = millis(list.orderedAt);
   const store = list.storeId ? stores.find((st) => st.id === list.storeId) : undefined;
   return (
@@ -499,7 +525,7 @@ function OrderedList({ id, list, stores, ingredients, onTick, onUndo, onReceive,
       </button>
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[repeat(auto-fill,minmax(28rem,1fr))]">
         {groupByStore(list.items, stores).map((g) => (
-          <StoreCard key={g.store.id} store={g.store} lines={g.items} ingredients={ingredients} onTick={onTick} />
+          <StoreCard key={g.store.id} store={g.store} lines={g.items} ingredients={ingredients} uses={uses} onTick={onTick} />
         ))}
       </div>
     </div>

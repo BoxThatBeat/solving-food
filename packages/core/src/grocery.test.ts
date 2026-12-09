@@ -79,6 +79,29 @@ describe("needs", () => {
   });
 });
 
+describe("usesFor", () => {
+  it("lists each planned recipe and side that uses an ingredient, scaled; cooked meals left out; free-use and optional kept", async () => {
+    const { usesFor } = await import("./grocery");
+    const c = ctx();
+    const recipes = (id: string) =>
+      id === "salad" ? { servings: 2, ingredients: [{ ingredientId: "tomato", canonicalAmount: 100, optional: true }, { ingredientId: "tomato", canonicalAmount: 0, optional: true }] } : c.recipes(id);
+    const u = usesFor(
+      [plan("a", "pasta", 8), plan("b", "curry", 4), plan("c", "curry", 4, "cooked"), { id: "d", status: "planned", servings: 4, recipes: [{ recipeId: "salad", servingsMultiplier: 1 }], sides: [{ ingredientId: "tomato", portion: 50 }] }],
+      { recipes },
+    );
+    expect(u.get("tomato")).toEqual([
+      { planItemId: "a", recipeId: "pasta", amount: 800, optional: false },
+      { planItemId: "b", recipeId: "curry", amount: 400, optional: false },
+      { planItemId: "d", recipeId: "salad", amount: 200, optional: true },
+      { planItemId: "d", amount: 200, optional: false },
+    ]);
+    expect(u.get("chicken")).toEqual([{ planItemId: "b", recipeId: "curry", amount: 600, optional: false }]);
+    // The non-optional uses add up to what the builder needs.
+    const needs = needsFor([plan("a", "pasta", 8), plan("b", "curry", 4)], c);
+    expect(u.get("tomato")!.filter((x) => !x.optional && x.planItemId !== "d").reduce((s, x) => s + x.amount, 0)).toBe(needs.get("tomato"));
+  });
+});
+
 describe("buildList", () => {
   it("rounds up to packs: mapping, then default pack, then the raw amount", () => {
     const mappings = new Map<string, MappingEntry>([["tomato", { productName: "Mutti Polpa", packAmount: 400, packMeasure: "weight", storeId: "pc-express" }]]);
