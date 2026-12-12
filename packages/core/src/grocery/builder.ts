@@ -2,6 +2,9 @@
 //
 //   needs     = Σ requirements of planned, uncooked items (scaled by servings), excluding free-use ingredients
 //               + Σ side.portion × servings (R5.10, R7.11; free-use sides excluded)
+//               + for required lines whose amount doesn't convert (M31, R7.21: "2 cans", "4 cups" with no density)
+//                 an assumed amount: containers × the ingredient's typical pack, anything else one pack (× the scale);
+//                 their lines are marked `amountUnknown`, and with no typical pack they are wanted as "some"
 //   incoming  = Σ amounts on this household's lists with status "ordered" (copied, not yet received)
 //   shortfall = max(0, needs − unexpired supply − incoming)
 //   packSize  = brandMapping.packAmount ?? ingredient.defaultPackAmount ?? shortfall      // no rounding if unknown
@@ -17,6 +20,7 @@ import type { GroceryItem } from "../types";
 import { packToCanonical, resolvePrice, type LivePrice, type PriceEstimate, type PriceSource } from "../pricing";
 import type { RecipeRef } from "../plan";
 import { FLOAT_EPS as EPS, round3 } from "../math";
+import { unitDef } from "../units";
 
 export interface GroceryIngredient extends IngredientRef, IngredientConversion {
   category: string;
@@ -39,9 +43,29 @@ export interface PlanItemInput {
   sides?: readonly SideRef[] | undefined;
 }
 
+export interface RecipeLine {
+  ingredientId: string;
+  canonicalAmount: number;
+  optional: boolean;
+  /** The amount and measure as written (stored recipes; summary lines have neither). */
+  amount?: number | undefined;
+  measure?: string | undefined;
+}
+
 export interface RecipeLines {
   servings: number;
-  ingredients: ReadonlyArray<{ ingredientId: string; canonicalAmount: number; optional: boolean }>;
+  ingredients: ReadonlyArray<RecipeLine>;
+}
+
+/**
+ * A required line the grocery list can't count (M31, R7.21): it has an amount, but not one that converts to the
+ * ingredient's canonical unit ("1 bag", "4 cups" of something with no density, "2" of something with no weight per
+ * piece). Optional and vague lines ("to taste", "a pinch") are left off on purpose and don't count.
+ */
+export function isUncounted(line: Pick<RecipeLine, "optional" | "canonicalAmount" | "amount" | "measure">): boolean {
+  if (line.optional || line.canonicalAmount > 0) return false;
+  if (line.amount === undefined || line.measure === undefined || !(line.amount > 0)) return false;
+  return unitDef(line.measure).kind !== "vague";
 }
 
 export interface StoreEntry {
@@ -86,8 +110,38 @@ export interface BuildContext {
 
 export const UNASSIGNED_STORE = "unassigned";
 
-/** Canonical requirements of the planned items and their sides, free-use, optional, and vague lines excluded (R8.14). */
-export function needsFor(items: readonly PlanItemInput[], ctx: { recipes: BuildContext["recipes"]; ingredients: (id: string) => Pick<GroceryIngredient, "freeUse"> | undefined }): Map<string, number> {
+/** What `needsFor` reads of an ingredient: free-use, and (M31) its conversions and typical pack, for assumed amounts. */
+export type NeedsIngredient = Pick<GroceryIngredient, "freeUse"> & Partial<Pick<GroceryIngredient, "allowedMeasures" | "canonicalUnit" | "densityGPerMl" | "unitWeightG" | "defaultPackAmount" | "defaultPackMeasure">>;
+
+type NeedsContext = { recipes: BuildContext["recipes"]; ingredients: (id: string) => NeedsIngredient | undefined };
+
+/** The ingredient's typical pack in canonical units, or null when it has none (or no conversion for it). */
+function typicalPack(ing: NeedsIngredient | undefined): number | null {
+  if (!ing?.defaultPackAmount || !ing.defaultPackMeasure || !ing.canonicalUnit) return null;
+  return packToCanonical(ing.defaultPackAmount, ing.defaultPackMeasure, { allowedMeasures: ing.allowedMeasures ?? [], canonicalUnit: ing.canonicalUnit, densityGPerMl: ing.densityGPerMl, unitWeightG: ing.unitWeightG });
+}
+
+/**
+ * How many typical packs an uncounted line (M31, R7.21) is taken to need: "2 cans" two, "4 cups" of something with no
+ * density one, each × the line's scale. Null when the ingredient has no typical pack (the list wants "some").
+ */
+export function assumedPacks(line: Pick<RecipeLine, "amount" | "measure">, ing: NeedsIngredient | undefined, factor = 1): number | null {
+  if (!typicalPack(ing)) return null;
+  const n = line.measure !== undefined && unitDef(line.measure).kind === "container" ? (line.amount ?? 1) : 1;
+  return n * factor;
+}
+
+/** The canonical amount an uncounted line is taken to need (`assumedPacks` × the typical pack); 0 without a pack. */
+export function assumedAmount(line: Pick<RecipeLine, "amount" | "measure">, ing: NeedsIngredient | undefined, factor: number): number {
+  const packs = assumedPacks(line, ing, factor);
+  return packs && packs > 0 ? packs * typicalPack(ing)! : 0;
+}
+
+/**
+ * Canonical requirements of the planned items and their sides, free-use, optional, and vague lines excluded (R8.14).
+ * A required line whose amount doesn't convert counts at its assumed amount (M31). Done cooking deducts the same.
+ */
+export function needsFor(items: readonly PlanItemInput[], ctx: NeedsContext): Map<string, number> {
   const needs = new Map<string, number>();
   for (const it of items) {
     if (it.status !== "planned") continue;
@@ -96,10 +150,12 @@ export function needsFor(items: readonly PlanItemInput[], ctx: { recipes: BuildC
       if (!r || r.servings <= 0) continue;
       const factor = (it.servings * ref.servingsMultiplier) / r.servings;
       for (const line of r.ingredients) {
-        if (line.optional || line.canonicalAmount <= 0) continue;
+        if (line.optional) continue;
         const ing = ctx.ingredients(line.ingredientId);
         if (ing?.freeUse) continue;
-        needs.set(line.ingredientId, (needs.get(line.ingredientId) ?? 0) + line.canonicalAmount * factor);
+        const amount = line.canonicalAmount > 0 ? line.canonicalAmount * factor : isUncounted(line) ? assumedAmount(line, ing, factor) : 0;
+        if (amount <= 0) continue;
+        needs.set(line.ingredientId, (needs.get(line.ingredientId) ?? 0) + amount);
       }
     }
     // Sides (R5.10): one portion per serving. A side that's also a recipe ingredient is summed.
@@ -148,6 +204,31 @@ export function usesFor(items: readonly PlanItemInput[], ctx: { recipes: BuildCo
     for (const side of it.sides ?? []) push(side.ingredientId, { planItemId: it.id, amount: round3(Math.max(0, side.portion) * it.servings), optional: false });
   }
   return uses;
+}
+
+/**
+ * How an uncounted line's amount is known (M31): `pack`, assumed from the ingredient's typical pack (in `needsFor`);
+ * `some`, no typical pack, so the list wants "some" unless Supply or an order holds more than what is counted.
+ */
+export type UnknownAmount = "pack" | "some";
+
+/** Ingredients a planned item needs in an amount the list can't count (M31, R7.21), free-use excluded. */
+export function uncountedFor(items: readonly PlanItemInput[], ctx: NeedsContext): Map<string, UnknownAmount> {
+  const out = new Map<string, UnknownAmount>();
+  for (const it of items) {
+    if (it.status !== "planned") continue;
+    for (const ref of it.recipes) {
+      const r = ctx.recipes(ref.recipeId);
+      if (!r || r.servings <= 0) continue;
+      for (const line of r.ingredients) {
+        if (!isUncounted(line)) continue;
+        const ing = ctx.ingredients(line.ingredientId);
+        if (ing?.freeUse) continue;
+        out.set(line.ingredientId, typicalPack(ing) ? "pack" : "some");
+      }
+    }
+  }
+  return out;
 }
 
 function clean(n: number, digits = 2): string {
@@ -212,14 +293,23 @@ function purchase(ing: GroceryIngredient, shortfall: number, ctx: Pick<BuildCont
   return { pack, packs, amount, cents: cpu === null ? null : Math.round(amount * cpu), source };
 }
 
-/** The plan line for one ingredient, or null when supply and incoming cover it. */
-export function lineFor(ingredientId: string, need: number, ctx: BuildContext): GroceryItem | null {
+/**
+ * The plan line for one ingredient, or null when supply and incoming cover it. `unknown` (M31, R7.21): a planned recipe
+ * needs it in an amount that doesn't convert. With a typical pack that amount is already in `need` (`needsFor`); with
+ * none, the line wants "some": covered only by Supply or an order beyond the counted need, else one pack (a brand
+ * mapping's) or one line of no known amount or price.
+ */
+export function lineFor(ingredientId: string, need: number, ctx: BuildContext, opts: { unknown?: UnknownAmount | undefined } = {}): GroceryItem | null {
   const ing = ctx.ingredients(ingredientId);
   if (!ing) return null;
-  const shortfall = Math.max(0, need - Math.max(0, ctx.supply.get(ingredientId) ?? 0) - Math.max(0, ctx.incoming.get(ingredientId) ?? 0));
-  if (shortfall <= EPS) return null;
-  const p = purchase(ing, shortfall, ctx);
   const mapping = ctx.mappings.get(ingredientId);
+  const have = Math.max(0, ctx.supply.get(ingredientId) ?? 0) + Math.max(0, ctx.incoming.get(ingredientId) ?? 0);
+  const shortfall = Math.max(0, need - have);
+  const some = opts.unknown === "some" && have <= need + EPS;
+  if (shortfall <= EPS && !some) return null;
+  const p = purchase(ing, shortfall <= EPS ? (packSizeFor(ing, mapping)?.amount ?? 0) : shortfall, ctx);
+  // Nothing countable to price when "some" has no pack size.
+  const noAmount = some && !(p.amount > EPS);
   const item: GroceryItem = {
     ingredientId,
     amount: round3(p.amount),
@@ -229,15 +319,15 @@ export function lineFor(ingredientId: string, need: number, ctx: BuildContext): 
     packs: p.packs,
     productName: mapping?.productName ?? capitalise(ing.name),
     storeId: storeFor(ing, ctx),
-    estPriceCents: p.cents,
-    priceSource: p.source,
+    estPriceCents: noAmount ? null : p.cents,
+    priceSource: noAmount ? "unknown" : p.source,
     source: "plan",
     checked: false,
   };
   if (p.pack) item.packLabel = p.pack.label;
+  if (opts.unknown) item.amountUnknown = true;
   return item;
 }
-
 
 function capitalise(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -257,12 +347,13 @@ export interface BuiltList {
 /** `buildList(...)`: the generated (plan) part of the list. Manual items are merged separately (`mergeDraft`). */
 export function buildList(items: readonly PlanItemInput[], ctx: BuildContext): BuiltList {
   const needs = needsFor(items, ctx);
+  const unknown = uncountedFor(items, ctx);
   const out: Record<string, GroceryItem> = {};
   let totalCents = 0;
   let unknownPrices = 0;
   const sources: Record<PriceSource, number> = { live: 0, estimate: 0, unknown: 0 };
-  for (const [id, need] of [...needs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const line = lineFor(id, need, ctx);
+  for (const id of [...new Set([...needs.keys(), ...unknown.keys()])].sort((a, b) => a.localeCompare(b))) {
+    const line = lineFor(id, needs.get(id) ?? 0, ctx, { unknown: unknown.get(id) });
     if (!line) continue;
     out[id] = line;
     if (line.estPriceCents === null) unknownPrices++;
@@ -272,12 +363,12 @@ export function buildList(items: readonly PlanItemInput[], ctx: BuildContext): B
   return { items: out, totalCents, unknownPrices, sources };
 }
 
-/** Cost of buying the shortfall of a set of needs. */
-export function costOfNeeds(needs: ReadonlyMap<string, number>, ctx: BuildContext): { cents: number; unknown: number } {
+/** Cost of buying the shortfall of a set of needs, and of the ingredients needed in an amount the list can't count. */
+export function costOfNeeds(needs: ReadonlyMap<string, number>, ctx: BuildContext, uncounted: ReadonlyMap<string, UnknownAmount> = new Map()): { cents: number; unknown: number } {
   let cents = 0;
   let unknown = 0;
-  for (const [id, need] of needs) {
-    const line = lineFor(id, need, ctx);
+  for (const id of new Set([...needs.keys(), ...uncounted.keys()])) {
+    const line = lineFor(id, needs.get(id) ?? 0, ctx, { unknown: uncounted.get(id) });
     if (!line) continue;
     if (line.estPriceCents === null) unknown++;
     else cents += line.estPriceCents;
@@ -295,7 +386,8 @@ export function itemCosts(items: readonly PlanItemInput[], ctx: BuildContext): M
   const planned = items.filter((i) => i.status === "planned");
   let prev = { cents: 0, unknown: 0 };
   for (let i = 0; i < planned.length; i++) {
-    const now = costOfNeeds(needsFor(planned.slice(0, i + 1), ctx), ctx);
+    const upTo = planned.slice(0, i + 1);
+    const now = costOfNeeds(needsFor(upTo, ctx), ctx, uncountedFor(upTo, ctx));
     out.set(planned[i]!.id, { cents: now.cents - prev.cents, unknown: Math.max(0, now.unknown - prev.unknown) });
     prev = now;
   }
@@ -304,8 +396,9 @@ export function itemCosts(items: readonly PlanItemInput[], ctx: BuildContext): M
 
 /** What adding `candidate` to the plan would add to the next order (the Create meal sheet's budget impact). */
 export function addedCost(items: readonly PlanItemInput[], candidate: PlanItemInput, ctx: BuildContext): { cents: number; unknown: number } {
-  const before = costOfNeeds(needsFor(items, ctx), ctx);
-  const after = costOfNeeds(needsFor([...items, { ...candidate, status: "planned" }], ctx), ctx);
+  const withIt = [...items, { ...candidate, status: "planned" }];
+  const before = costOfNeeds(needsFor(items, ctx), ctx, uncountedFor(items, ctx));
+  const after = costOfNeeds(needsFor(withIt, ctx), ctx, uncountedFor(withIt, ctx));
   return { cents: after.cents - before.cents, unknown: Math.max(0, after.unknown - before.unknown) };
 }
 
@@ -346,7 +439,8 @@ export function lineCents(p: LinePricing | null, need: number): number | null {
 /**
  * A fast marginal-cost function over a fixed plan (suggestions and the optimiser price hundreds of candidates): the
  * plan's needs are summed once, and a candidate's cost is Σ over its own ingredients of (line cost with it − line cost
- * without it). Lines are independent per ingredient, so this equals `addedCost` exactly, shared packs included. Each
+ * without it). Lines are independent per ingredient, so this equals `addedCost` exactly, shared packs included, for
+ * recipes with a known amount on every line (M31's "some" lines aren't priced anywhere; the snapshot's lines are canonical). Each
  * ingredient's cover, pack and price are looked up once per function (`linePricing`), not per call (M21: the optimiser
  * calls this 10⁵–10⁶ times).
  */
@@ -380,14 +474,22 @@ export function marginalCostFn(planned: readonly PlanItemInput[], ctx: BuildCont
   };
 }
 
+/**
+ * What an ordered line of no known amount (M31: an unknown amount with no pack size) counts as incoming: "some", a
+ * thousandth of a unit, so the draft doesn't list it again while it's on its way.
+ */
+export const SOME_INCOMING = 1e-3;
+
 /** Incoming = canonical amounts on ordered (not yet received) lists, per ingredient (§8). */
-export function incomingFrom(lists: ReadonlyArray<{ status: string; items: Record<string, Pick<GroceryItem, "ingredientId" | "amount">> }>): Map<string, number> {
+export function incomingFrom(lists: ReadonlyArray<{ status: string; items: Record<string, Pick<GroceryItem, "ingredientId" | "amount" | "amountUnknown">> }>): Map<string, number> {
   const m = new Map<string, number>();
   for (const l of lists) {
     if (l.status !== "ordered") continue;
     for (const it of Object.values(l.items)) {
-      if (!it.ingredientId || !(it.amount > 0)) continue;
-      m.set(it.ingredientId, (m.get(it.ingredientId) ?? 0) + it.amount);
+      if (!it.ingredientId) continue;
+      const amount = it.amount > 0 ? it.amount : it.amountUnknown ? SOME_INCOMING : 0;
+      if (!(amount > 0)) continue;
+      m.set(it.ingredientId, (m.get(it.ingredientId) ?? 0) + amount);
     }
   }
   return m;

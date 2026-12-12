@@ -8,6 +8,9 @@ import {
   DEFAULT_STORES,
   groupByStore,
   incomingFrom,
+  isUncounted,
+  assumedAmount,
+  copyLine,
   itemCosts,
   manualItem,
   mergeDraft,
@@ -168,6 +171,84 @@ describe("buildList", () => {
         }
       }),
     );
+  });
+});
+
+describe("lines the list can't count (M31, R7.21)", () => {
+  const TOTS: GroceryIngredient = { id: "tots", name: "tater tots", category: "frozen", freeUse: false, allowedMeasures: ["weight"], canonicalUnit: "g", defaultPackAmount: 907, defaultPackMeasure: "weight" };
+  const PASTE: GroceryIngredient = { id: "paste", name: "curry paste", category: "pantry", freeUse: false, allowedMeasures: ["weight"], canonicalUnit: "g" };
+  const ings: Record<string, GroceryIngredient> = { ...ING, tots: TOTS, paste: PASTE };
+  const recipes: Record<string, RecipeLines> = {
+    ...RECIPES,
+    casserole: {
+      servings: 6,
+      ingredients: [
+        { ingredientId: "tots", canonicalAmount: 0, optional: false, amount: 4, measure: "cup" },
+        { ingredientId: "tomato", canonicalAmount: 0, optional: false, amount: 2, measure: "can" },
+        { ingredientId: "chicken", canonicalAmount: 0, optional: false, amount: 0, measure: "to taste" },
+        { ingredientId: "milk", canonicalAmount: 0, optional: true, amount: 1, measure: "cup" },
+        { ingredientId: "oil", canonicalAmount: 0, optional: false, amount: 1, measure: "bottle" },
+      ],
+    },
+    thai: { servings: 2, ingredients: [{ ingredientId: "paste", canonicalAmount: 0, optional: false, amount: 1, measure: "jar" }] },
+    cupsOfPaste: { servings: 2, ingredients: [{ ingredientId: "paste", canonicalAmount: 50, optional: false, amount: 50, measure: "g" }] },
+  };
+  const c = (over: Partial<BuildContext> = {}) => ctx({ recipes: (id) => recipes[id], ingredients: (id) => ings[id], ...over });
+
+  it("isUncounted: a required line with an amount that didn't convert; optional, vague, empty and counted lines aren't", () => {
+    expect(isUncounted({ optional: false, canonicalAmount: 0, amount: 4, measure: "cup" })).toBe(true);
+    expect(isUncounted({ optional: false, canonicalAmount: 0, amount: 1, measure: "bag" })).toBe(true);
+    expect(isUncounted({ optional: false, canonicalAmount: 0, amount: 2, measure: "count" })).toBe(true);
+    expect(isUncounted({ optional: true, canonicalAmount: 0, amount: 4, measure: "cup" })).toBe(false);
+    expect(isUncounted({ optional: false, canonicalAmount: 0, amount: 1, measure: "pinch" })).toBe(false);
+    expect(isUncounted({ optional: false, canonicalAmount: 0, amount: 0, measure: "count" })).toBe(false);
+    expect(isUncounted({ optional: false, canonicalAmount: 120, amount: 1, measure: "cup" })).toBe(false);
+    // Summary lines (no amount as written) are canonical already.
+    expect(isUncounted({ optional: false, canonicalAmount: 0 })).toBe(false);
+  });
+
+  it("needs: containers × the typical pack, anything else one pack, scaled; free-use, optional and vague lines left out", () => {
+    expect(Object.fromEntries(needsFor([plan("a", "casserole", 6)], c()))).toEqual({ tots: 907, tomato: 2 * 796 });
+    expect(Object.fromEntries(needsFor([plan("a", "casserole", 12)], c()))).toEqual({ tots: 2 * 907, tomato: 4 * 796 });
+    // No typical pack: nothing to assume, so no counted need.
+    expect(needsFor([plan("a", "thai", 2)], c()).size).toBe(0);
+    expect(assumedAmount({ amount: 3, measure: "can" }, ING.tomato, 0.5)).toBe(1.5 * 796);
+    expect(assumedAmount({ amount: 3, measure: "cup" }, ING.spinach, 1)).toBe(0);
+  });
+
+  it("the line goes on the list, marked, priced as packs; Supply of a pack covers it", () => {
+    const { items } = buildList([plan("a", "casserole", 6)], c());
+    expect(items.tots).toMatchObject({ amountUnknown: true, packs: 1, amount: 907, packLabel: "907 g", source: "plan" });
+    expect(items.tomato).toMatchObject({ amountUnknown: true, packs: 2, amount: 1592, estPriceCents: 598 });
+    expect(items.chicken).toBeUndefined();
+    expect(items.milk).toBeUndefined();
+    expect(items.oil).toBeUndefined();
+    expect(buildList([plan("a", "casserole", 6)], c({ supply: new Map([["tots", 907]]) })).items.tots).toBeUndefined();
+    expect(buildList([plan("a", "casserole", 6)], c({ supply: new Map([["tots", 400]]) })).items.tots).toMatchObject({ need: 507, packs: 1 });
+  });
+
+  it("no typical pack: wanted as one of unknown amount and price, unless Supply or an order has some beyond what is counted", () => {
+    const line = buildList([plan("a", "thai", 2)], c()).items.paste!;
+    expect(line).toMatchObject({ amountUnknown: true, packs: 1, amount: 0, packAmount: null, estPriceCents: null, priceSource: "unknown" });
+    expect(copyLine(line)).toBe("- Curry paste × 1");
+    expect(buildList([plan("a", "thai", 2)], c({ supply: new Map([["paste", 30]]) })).items.paste).toBeUndefined();
+    // With a counted need too: covered only beyond it.
+    expect(buildList([plan("a", "thai", 2), plan("b", "cupsOfPaste", 2)], c({ supply: new Map([["paste", 50]]) })).items.paste).toMatchObject({ amountUnknown: true, packs: 1, amount: 0 });
+    // Ordered, it counts as "some" incoming, so the draft doesn't list it again.
+    const incoming = incomingFrom([{ status: "ordered", items: { paste: line } }]);
+    expect(incoming.get("paste")).toBeGreaterThan(0);
+    expect(buildList([plan("a", "thai", 2)], c({ incoming })).items.paste).toBeUndefined();
+    // A brand mapping gives it a pack to buy and price.
+    const mappings = new Map<string, MappingEntry>([["paste", { productName: "Mae Ploy", packAmount: 400, packMeasure: "weight", storeId: "pc-express" }]]);
+    expect(buildList([plan("a", "thai", 2)], c({ mappings })).items.paste).toMatchObject({ amountUnknown: true, packs: 1, amount: 400, productName: "Mae Ploy" });
+  });
+
+  it("item costs still sum to the total; addedCost counts the assumed packs", () => {
+    const items = [plan("a", "casserole", 6), plan("b", "thai", 2), plan("c", "curry", 2)];
+    const costs = itemCosts(items, c());
+    expect([...costs.values()].reduce((a, x) => a + x.cents, 0)).toBe(buildList(items, c()).totalCents);
+    expect(costs.get("b")).toEqual({ cents: 0, unknown: 1 });
+    expect(addedCost([], plan("x", "casserole", 6), c()).cents).toBe(598 + (buildList([plan("a", "casserole", 6)], c()).items.tots!.estPriceCents ?? 0));
   });
 });
 

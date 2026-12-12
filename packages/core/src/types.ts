@@ -498,6 +498,11 @@ export const groceryItemSchema = z.object({
   priceSource: z.enum(["live", "estimate", "unknown"]).optional(),
   /** `staple` (M10, R7.12): added by the list itself for a staple that's due; `cadence`: a pre-M10 "Yes, add it". */
   source: z.enum(["plan", "manual", "cadence", "staple"]),
+  /**
+   * A planned recipe needs it in an amount that doesn't convert ("1 bag", "4 cups" with no density; M31, R7.21): the
+   * line buys one pack on top of what is counted, or with no pack size an unknown amount.
+   */
+  amountUnknown: z.boolean().optional(),
   /** Why a staple line is on the list (M10): due by the cadence, used by planned meals, or none left in Supply. */
   stapleReason: z.enum(["cadence", "plan", "out", "sale"]).optional(),
   checked: z.boolean(),

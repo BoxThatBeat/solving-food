@@ -95,6 +95,22 @@ describe("cooking", () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ chicken: 600, spinach: 140, fries: 600 });
   });
+  it("M31 (R7.21): a line that didn't convert is deducted at its assumed amount: containers × the typical pack, else one pack", () => {
+    const recipes = new Map([
+      ["bake", { servings: 4, ingredients: [
+        { ingredientId: "tots", canonicalAmount: 0, optional: false, amount: 4, measure: "cup" },
+        { ingredientId: "beans", canonicalAmount: 0, optional: false, amount: 2, measure: "can" },
+        { ingredientId: "salt", canonicalAmount: 0, optional: false, amount: 1, measure: "jar" },
+      ] }],
+    ]);
+    const ings = new Map([
+      ["tots", { freeUse: false, allowedMeasures: ["weight" as const], canonicalUnit: "g" as const, defaultPackAmount: 907, defaultPackMeasure: "weight" as const }],
+      ["beans", { freeUse: false, allowedMeasures: ["weight" as const], canonicalUnit: "g" as const, defaultPackAmount: 540, defaultPackMeasure: "weight" as const }],
+      ["salt", { freeUse: true }],
+    ]);
+    const m = mealRequirements([{ recipeId: "bake", servingsMultiplier: 1 }], 4, { recipes: (id) => recipes.get(id), ingredients: (id) => ings.get(id) });
+    expect(Object.fromEntries(m)).toEqual({ tots: 907, beans: 1080 });
+  });
   it("a side deducted at Done cooking and corrected by the review nets to the confirmed amount", () => {
     const lots: LedgerLot[] = [{ lotId: "f1", amount: 2000, location: "freezer", acquiredAtMs: NOW }];
     const needs = mealRequirements([{ recipeId: "r1", servingsMultiplier: 1 }], 4, ctx, [{ ingredientId: "fries", portion: 150 }]);

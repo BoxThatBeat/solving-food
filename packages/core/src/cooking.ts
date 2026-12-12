@@ -4,12 +4,13 @@
 import type { MealType, PlannableMealType } from "./taxonomy";
 import { leftoverPortionsOf, type Coverage, type CoverageRecipe, type RecipeRef } from "./plan";
 import { isPlannable } from "./taxonomy";
-import { needsFor, type BuildContext, type GroceryIngredient, type PlanItemInput, type RecipeLines, type SideRef } from "./grocery";
+import { needsFor, type BuildContext, type GroceryIngredient, type NeedsIngredient, type PlanItemInput, type RecipeLines, type SideRef } from "./grocery";
 import { activeExpiry, isExpired, type LedgerLot } from "./ledger";
 import { DAY_MS, EPS } from "./math";
 import { findSwaps, type Swap } from "./substitutions";
 
-export type IngredientsOf = (id: string) => Pick<GroceryIngredient, "freeUse"> | undefined;
+/** Free-use, and (M31) the conversions and typical pack an uncounted line's assumed amount needs. */
+export type IngredientsOf = (id: string) => NeedsIngredient | undefined;
 export type RecipesOf = BuildContext["recipes"];
 
 /**
