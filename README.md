@@ -1,6 +1,5 @@
 # 🥘 Solving Food
 
-[![Checks](https://github.com/BoxThatBeat/solving-food/actions/workflows/checks.yml/badge.svg)](https://github.com/BoxThatBeat/solving-food/actions/workflows/checks.yml)
 [![Deploy](https://github.com/BoxThatBeat/solving-food/actions/workflows/deploy.yml/badge.svg)](https://github.com/BoxThatBeat/solving-food/actions/workflows/deploy.yml)
 [![Live app](https://img.shields.io/badge/app-solvingfood.web.app-a6da95)](https://solvingfood.web.app)
 

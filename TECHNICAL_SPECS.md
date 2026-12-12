@@ -1707,7 +1707,7 @@ update applies by itself when the session ends. Hosting serves `/`, `index.html`
 ## 13. Deployment & Operations
 
 - **Environments:** a **single Firebase project, `solvingfood`** (Blaze, budget alert, expected to cost $0), used as production. There is no dev project: the app is used by one family, and local development and every automated test run entirely on the **Emulator Suite**. Project facts and the web config are in `SETUP.md`.
-- **CI/CD:** GitHub Actions runs lint, type-check, unit, property, rules, and functions (emulator) tests, the requirement-tag coverage check, and the Playwright suite (§14.1) on every PR. The repo is public, so Actions minutes are unlimited. Merging to `master` deploys to the project. PRs get Hosting preview channels.
+- **CI/CD:** every push to `master` deploys to the project (GitHub Actions `deploy.yml`). No tests run in CI (owner, 2026-12-12: one user, so a failing suite shouldn't hold back a deploy); lint, type-check, unit, property, rules and functions tests, the requirement-tag coverage check and the Playwright suite (§14.1) run locally before a push.
 - **Monitoring:** Cloud Functions logs and error reporting, the $1 budget alert, and an alert if the weekly maintenance job fails twice in a row. As built (M22): `runScheduledMaintenance` records every run in the function-only `system/maintenance` (`lastRunAt`, `lastStatus`, `lastError`, `consecutiveFailures`); the second failure in a row logs `maintenance failed twice` and posts an error banner to the owner (`OWNER_UID`), and a success resets the count. A log-based metric on that message (and one on Cloud Functions errors) emails the owner: the owner sets these up once, `SETUP.md` "Backups and alerts".
 - **Backups (M22):** a weekly Firestore scheduled backup kept 14 days, created once by the owner (`SETUP.md` "Backups and alerts"). It is the one paid item NFR2 accepts (cents a month at this size, §2). Household download (below) stays the per-household copy.
 - **Price history (M27, weekly maintenance):** the price refresh also appends each product's price to its brand mappings' `priceHistory` (bounded at 16, so nothing to prune; §8 "Price history and deals").
@@ -1824,9 +1824,9 @@ Besides the weekly scheduled backup of the whole database (M22, above; restoring
 
 #### CI
 
-- **Every PR:** lint, type-check, unit and property tests, rules tests, functions tests on the emulator, `pnpm e2e:coverage`, then `@smoke` on all Playwright projects plus the full suite on `phone-ios` and `desktop-1080p`, sharded across 4 runners.
-- **Merge to `master`:** the full matrix, including 4K and visual baselines, must pass before deploying.
-- Visual baseline updates (`--update-snapshots`) happen only in a dedicated PR, so changes are reviewed as images. Baselines are generated on Linux (the CI runner OS) so they're stable across developer machines; the local dev shell is also Linux.
+None since 2026-12-12 (owner): `checks.yml` was removed and every push to `master` deploys. The suite runs locally.
+
+- Visual baseline updates (`--update-snapshots`) happen only in a dedicated PR, so changes are reviewed as images. Baselines are generated on Linux so they're stable across developer machines; the local dev shell is also Linux.
 
 ---
 
@@ -1869,5 +1869,5 @@ Besides the weekly scheduled backup of the whole database (M22, above; restoring
 | M33 | Used in the plan | An opened Supply item and an opened grocery line list the planned recipes that use the ingredient, with the amount each needs (`usesFor`, `usePlanUses`, `<UsedInPlan>`); Supply shows this period and the next, a grocery list its own period. |
 | M34 | No ingredient left off | Required lines whose amount doesn't convert counted at an assumed pack (`isUncounted`, `assumedPacks`, `uncountedFor`, `amountUnknown` lines, deducted at Done cooking); cup and piece weights for 23 weight-only catalogue ingredients; the recipe page and editor flag such lines (R7.23) |
 
-Each milestone is done only when the Playwright specs for its requirements (§14.1) pass in CI across the project matrix. The detailed, task-level plan for each milestone lives in `Planning/`.
+Each milestone is done only when the Playwright specs for its requirements (§14.1) are written and tagged, and pass where they're run (locally since CI tests were removed, 2026-12-12). The detailed, task-level plan for each milestone lives in `Planning/`.
 

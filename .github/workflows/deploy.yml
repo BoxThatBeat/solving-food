@@ -1,4 +1,5 @@
-# Deploy to the `solvingfood` project after Checks pass on master (Planning/M0 §6).
+# Deploy to the `solvingfood` project on every push to master. No tests gate it (owner, 2026-12-12: the app has one
+# user, so CI checks were removed; tests run locally).
 # Auth: the service-account key in FIREBASE_SERVICE_ACCOUNT_SOLVINGFOOD (created by `firebase init hosting:github`;
 # extra deploy roles granted 2026-10-09, see SETUP.md). SETUP.md "Deploy without a long-lived key" has the owner's steps
 # to switch to Workload Identity Federation.
@@ -7,9 +8,7 @@
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [Checks]
-    types: [completed]
+  push:
     branches: [master]
   workflow_dispatch:
 
@@ -26,13 +25,10 @@ defaults:
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}

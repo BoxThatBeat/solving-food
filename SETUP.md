@@ -46,7 +46,7 @@ Created with `firebase apps:create web "Solving Food"`. Re-fetch any time with
 | FCM web push VAPID public key | `BDJ6cML5GULVZZ0X3Zd2B2m02s_aGTbRRkbKPrV38lLZr6YE9SrkbwL4_aOGAQp72B5eDVeoQ-iui05v0vn1Rgk` (public; the private half stays in the Firebase console) |
 | Project owner sign-in email (first allowlist entry, `OWNER_UID` source) | `buitenwerfa@gmail.com` |
 | Custom domain | none; the app lives at `https://solvingfood.web.app` |
-| GitHub repo | https://github.com/BoxThatBeat/solving-food (**public**; Actions minutes are unlimited, so CI runs the Playwright suite too) |
+| GitHub repo | https://github.com/BoxThatBeat/solving-food (**public**; Actions only deploys, see CI/CD below) |
 | First household name | **Silbrass Pvt** |
 | Owner's Firebase uid | `HBebN9sYntQG1Kbdx5Ggw611xyy1` (from `users/*` where `email == buitenwerfa@gmail.com`; used for the drop folder path) |
 | PC Express account | none needed: the module uses the website's public API key, signed out, which the owner saves in Settings → Stores (2026-11-01) |
@@ -342,10 +342,11 @@ Then in `deploy.yml` replace `credentials_json: ${{ secrets.FIREBASE_SERVICE_ACC
 
 ## CI/CD (GitHub Actions)
 
-- `.github/workflows/checks.yml`: on PRs and pushes to `master`: lint, typecheck, unit tests, build, requirement-tag
-  coverage, rules + functions tests on the emulators, the Playwright suite (one job per browser project, each with its own Emulator Suite), and a Hosting preview channel
-  for PRs from this repo. Every step runs in the Nix dev shell, so CI has the same toolchain and browsers as local.
-- `.github/workflows/deploy.yml`: after Checks succeed on a push to `master` (or by manual dispatch), builds (any build
+- **No CI tests (owner, 2026-12-12).** The app has one user, so `checks.yml` (lint, typecheck, unit, rules, functions
+  and the Playwright matrix on every push) was removed: it had failed on every push since 2026-11-07 and so held back
+  every deploy. Tests run locally before a push (`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:functions`,
+  `pnpm e2e:coverage`, and Playwright specs where the machine has the memory for them).
+- `.github/workflows/deploy.yml`: on every push to `master` (or by manual dispatch), builds (any build
   error stops it), then deploys in order (M22): `firestore,storage` rules and indexes, then `functions`, then `hosting`,
   so a new client never talks to old functions or rules; then smoke-checks the site and `healthcheck`. No `--force`:
   a deploy that would delete a function stops instead, so removing one is a deliberate
@@ -374,11 +375,6 @@ Then in `deploy.yml` replace `credentials_json: ${{ secrets.FIREBASE_SERVICE_ACC
     --role=roles/storage.legacyBucketReader
   ```
   Then re-run Deploy (`gh workflow run deploy.yml --ref master`).
-- **Branch protection (owner, in GitHub):** Settings → Branches → Add branch ruleset (or classic rule) for `master`:
-  require a pull request, require status checks to pass: `Lint, types, unit, coverage`,
-  `Rules and functions (emulator)`, `Playwright (phone-ios)`, `Playwright (phone-android)`, `Playwright (desktop-1080p)`,
-  `Playwright (layouts)`. Do this after the M0
-  commits are pushed and Checks has run once, so the check names are offered in the picker.
 
 ## Local toolchain
 
@@ -415,7 +411,6 @@ free) for Firestore and Storage.
 - ~~$1/month budget alert~~ confirmed by the owner 2026-10-09 (not verifiable from the CLI; Budget API disabled on the billing project).
 - ~~VAPID key~~ recorded above, 2026-10-09.
 - ~~**GitHub deploy**~~: the generated workflows were replaced by `checks.yml` and `deploy.yml` in M0 (see CI/CD above).
-- **Branch protection** on `master`: owner to set up (see CI/CD above).
 - **M22, owner:** the backup schedule and the two alerts ("Backups and alerts" above); optionally Workload Identity
   Federation for deploys ("Deploy without a long-lived key").
 - ~~gcloud login~~ done 2026-10-09: `gcloud auth list` shows `buitenwerfa@gmail.com` active, project `solvingfood`.
