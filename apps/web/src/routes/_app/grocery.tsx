@@ -396,6 +396,8 @@ function lineSub(it: GroceryItem, ing: IngredientEntry | undefined): string {
   if (it.source === "manual") return `${name} · added by hand · ${pack}`;
   if (it.source === "staple") return `${name} · ${it.stapleReason === "plan" ? "used by planned meals" : it.stapleReason === "out" ? "none left in Supply" : it.stapleReason === "sale" ? "on sale, due soon" : "probably running low"} · ${pack}`;
   if (it.source === "cadence") return `${name} · staple · ${pack}`;
+  // M34 (R7.23): a recipe gives it in an amount that doesn't weigh ("1 bag", "4 cups"), so the list counts packs.
+  if (it.amountUnknown) return `${name} · recipe amount has no weight → ${it.amount > 0 ? pack : "1, size unknown"}`;
   return `${name} · need ${formatCanonical(it.need ?? it.amount, unit, ing?.unitWeightG)} → ${pack}`;
 }
 

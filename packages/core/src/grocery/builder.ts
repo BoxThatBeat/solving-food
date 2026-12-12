@@ -2,7 +2,7 @@
 //
 //   needs     = Σ requirements of planned, uncooked items (scaled by servings), excluding free-use ingredients
 //               + Σ side.portion × servings (R5.10, R7.11; free-use sides excluded)
-//               + for required lines whose amount doesn't convert (M31, R7.21: "2 cans", "4 cups" with no density)
+//               + for required lines whose amount doesn't convert (M34, R7.23: "2 cans", "4 cups" with no density)
 //                 an assumed amount: containers × the ingredient's typical pack, anything else one pack (× the scale);
 //                 their lines are marked `amountUnknown`, and with no typical pack they are wanted as "some"
 //   incoming  = Σ amounts on this household's lists with status "ordered" (copied, not yet received)
@@ -58,7 +58,7 @@ export interface RecipeLines {
 }
 
 /**
- * A required line the grocery list can't count (M31, R7.21): it has an amount, but not one that converts to the
+ * A required line the grocery list can't count (M34, R7.23): it has an amount, but not one that converts to the
  * ingredient's canonical unit ("1 bag", "4 cups" of something with no density, "2" of something with no weight per
  * piece). Optional and vague lines ("to taste", "a pinch") are left off on purpose and don't count.
  */
@@ -110,7 +110,7 @@ export interface BuildContext {
 
 export const UNASSIGNED_STORE = "unassigned";
 
-/** What `needsFor` reads of an ingredient: free-use, and (M31) its conversions and typical pack, for assumed amounts. */
+/** What `needsFor` reads of an ingredient: free-use, and (M34) its conversions and typical pack, for assumed amounts. */
 export type NeedsIngredient = Pick<GroceryIngredient, "freeUse"> & Partial<Pick<GroceryIngredient, "allowedMeasures" | "canonicalUnit" | "densityGPerMl" | "unitWeightG" | "defaultPackAmount" | "defaultPackMeasure">>;
 
 type NeedsContext = { recipes: BuildContext["recipes"]; ingredients: (id: string) => NeedsIngredient | undefined };
@@ -122,7 +122,7 @@ function typicalPack(ing: NeedsIngredient | undefined): number | null {
 }
 
 /**
- * How many typical packs an uncounted line (M31, R7.21) is taken to need: "2 cans" two, "4 cups" of something with no
+ * How many typical packs an uncounted line (M34, R7.23) is taken to need: "2 cans" two, "4 cups" of something with no
  * density one, each × the line's scale. Null when the ingredient has no typical pack (the list wants "some").
  */
 export function assumedPacks(line: Pick<RecipeLine, "amount" | "measure">, ing: NeedsIngredient | undefined, factor = 1): number | null {
@@ -139,7 +139,7 @@ export function assumedAmount(line: Pick<RecipeLine, "amount" | "measure">, ing:
 
 /**
  * Canonical requirements of the planned items and their sides, free-use, optional, and vague lines excluded (R8.14).
- * A required line whose amount doesn't convert counts at its assumed amount (M31). Done cooking deducts the same.
+ * A required line whose amount doesn't convert counts at its assumed amount (M34). Done cooking deducts the same.
  */
 export function needsFor(items: readonly PlanItemInput[], ctx: NeedsContext): Map<string, number> {
   const needs = new Map<string, number>();
@@ -207,12 +207,12 @@ export function usesFor(items: readonly PlanItemInput[], ctx: { recipes: BuildCo
 }
 
 /**
- * How an uncounted line's amount is known (M31): `pack`, assumed from the ingredient's typical pack (in `needsFor`);
+ * How an uncounted line's amount is known (M34): `pack`, assumed from the ingredient's typical pack (in `needsFor`);
  * `some`, no typical pack, so the list wants "some" unless Supply or an order holds more than what is counted.
  */
 export type UnknownAmount = "pack" | "some";
 
-/** Ingredients a planned item needs in an amount the list can't count (M31, R7.21), free-use excluded. */
+/** Ingredients a planned item needs in an amount the list can't count (M34, R7.23), free-use excluded. */
 export function uncountedFor(items: readonly PlanItemInput[], ctx: NeedsContext): Map<string, UnknownAmount> {
   const out = new Map<string, UnknownAmount>();
   for (const it of items) {
@@ -294,7 +294,7 @@ function purchase(ing: GroceryIngredient, shortfall: number, ctx: Pick<BuildCont
 }
 
 /**
- * The plan line for one ingredient, or null when supply and incoming cover it. `unknown` (M31, R7.21): a planned recipe
+ * The plan line for one ingredient, or null when supply and incoming cover it. `unknown` (M34, R7.23): a planned recipe
  * needs it in an amount that doesn't convert. With a typical pack that amount is already in `need` (`needsFor`); with
  * none, the line wants "some": covered only by Supply or an order beyond the counted need, else one pack (a brand
  * mapping's) or one line of no known amount or price.
@@ -440,7 +440,7 @@ export function lineCents(p: LinePricing | null, need: number): number | null {
  * A fast marginal-cost function over a fixed plan (suggestions and the optimiser price hundreds of candidates): the
  * plan's needs are summed once, and a candidate's cost is Σ over its own ingredients of (line cost with it − line cost
  * without it). Lines are independent per ingredient, so this equals `addedCost` exactly, shared packs included, for
- * recipes with a known amount on every line (M31's "some" lines aren't priced anywhere; the snapshot's lines are canonical). Each
+ * recipes with a known amount on every line (M34's "some" lines aren't priced anywhere; the snapshot's lines are canonical). Each
  * ingredient's cover, pack and price are looked up once per function (`linePricing`), not per call (M21: the optimiser
  * calls this 10⁵–10⁶ times).
  */
@@ -475,7 +475,7 @@ export function marginalCostFn(planned: readonly PlanItemInput[], ctx: BuildCont
 }
 
 /**
- * What an ordered line of no known amount (M31: an unknown amount with no pack size) counts as incoming: "some", a
+ * What an ordered line of no known amount (M34: an unknown amount with no pack size) counts as incoming: "some", a
  * thousandth of a unit, so the draft doesn't list it again while it's on its way.
  */
 export const SOME_INCOMING = 1e-3;

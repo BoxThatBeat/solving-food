@@ -22,7 +22,9 @@ import {
   formatMinutes,
   missingTools,
   toolLabel,
-  unitDef,
+  assumedPacks,
+  formatQuantity,
+  isUncounted,
   recipeNotes,
 } from "@solving-food/core";
 import { db } from "@/firebase/app";
@@ -534,7 +536,7 @@ function IngredientsTable({
           {recipe.ingredients.map((l, k) => {
             const ing = ingredients.get(l.ingredientId);
             const t = lineText(l, lookup, factor);
-            const hint = sentence([l.optional ? "optional" : "", ing?.freeUse ? "staple" : "", ing ? ing.defaultLocation : "", signedIn && ing?.needsReview ? "needs review" : "", signedIn && l.amount > 0 && unitDef(l.measure).kind === "container" ? "needs a weight" : ""].filter(Boolean).join(" · "));
+            const hint = sentence([l.optional ? "optional" : "", ing?.freeUse ? "staple" : "", ing ? ing.defaultLocation : "", signedIn && ing?.needsReview ? "needs review" : "", signedIn && isUncounted(l) ? uncountedHint(assumedPacks(l, ing, factor)) : ""].filter(Boolean).join(" · "));
             return (
               <li key={l.id} className={cn("flex items-center gap-2.5 px-3 py-2.5", k && "border-t-2 border-line")}>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -562,6 +564,12 @@ function IngredientsTable({
       </div>
     </section>
   );
+}
+
+/** M34 (R7.23): what the grocery list does with a line it can't count: the packs it assumes, or that it can't tell. */
+function uncountedHint(packs: number | null): string {
+  if (packs === null) return "no weight · grocery list adds one";
+  return `no weight · grocery list counts ${formatQuantity(packs)} pack${packs === 1 ? "" : "s"}`;
 }
 
 function HouseholdNotes({ hid, uid, recipeId }: { hid: string; uid: string; recipeId: string }) {

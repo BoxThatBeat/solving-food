@@ -366,3 +366,40 @@ test("a grocery line opens to the recipes in the viewed period's plan that use i
   await expect(line(page, "Baby spinach").getByTestId("used-in-row")).toContainText(greens.title);
   await expect(line(page, "Baby spinach").getByTestId("used-in-row")).toContainText("100 g");
 });
+
+test("a required ingredient the list can't weigh still goes on it: cups weighed, cans as packs, no pack as one; the recipe page and editor say so (R7.23)", { tag: ["@R7.23"] }, async ({ page, household }) => {
+  const raw = `e2e-jarred-${Math.random().toString(36).slice(2, 8)}`;
+  const name = raw.replace(/-/g, " ");
+  await adminDb.doc(`ingredients/${raw}`).set({ name, aliases: [], category: "pantry", defaultLocation: "pantry", allowedMeasures: ["weight"], canonicalUnit: "g", proteinPer100g: 1, shelfLifeDays: { pantry: 300 }, freezable: false, isStaple: false, freeUse: false, needsReview: false });
+  forgetIngredients();
+  const r = await makePlanRecipe("Tater tot casserole", { lines: `Layer @canned black beans{2%cans}, @${name}{1%jar} and @tater tots{4%cups}.` });
+  const pid = await seedPeriod(household.hid);
+  await seedPlanItem(household.hid, pid, [r.id]);
+  await gotoGrocery(page);
+  // M34: 4 cups of tater tots weigh now (0.5 g/ml): 473 g → one 907 g bag, an ordinary line.
+  await expect(line(page, /tater tots/i)).toContainText("×1");
+  await expect(line(page, /tater tots/i)).toContainText("need 470 g");
+  await expect(line(page, /tater tots/i)).not.toContainText("no weight");
+  // Two cans: two typical packs, marked.
+  await expect(line(page, /canned black beans/i)).toContainText("×2");
+  await expect(line(page, /canned black beans/i)).toContainText("recipe amount has no weight");
+  // No typical pack: one of unknown size and price.
+  const loose = line(page, new RegExp(name, "i"));
+  await expect(loose).toContainText("×1");
+  await expect(loose).toContainText("1, size unknown");
+  await expect(loose).toContainText("price ?");
+  await expect.poll(async () => (await adminDb.doc(`households/${household.hid}/groceryLists/draft`).get()).data()?.items?.["canned-black-bean"]?.amountUnknown).toBe(true);
+
+  // The recipe page marks those lines with what the list does.
+  await page.goto(`/recipes/${r.id}`);
+  const rows = page.getByRole("region", { name: "Ingredients" }).getByRole("listitem");
+  await expect(rows.filter({ hasText: /canned black beans/i })).toContainText("grocery list counts 2 packs");
+  await expect(rows.filter({ hasText: new RegExp(name, "i") })).toContainText("grocery list adds one");
+  await expect(rows.filter({ hasText: /tater tots/i })).not.toContainText("no weight");
+
+  // The editor says why and what to do.
+  await page.goto(`/recipes/${r.id}/edit`);
+  await expect(page.getByTestId("uncounted-line")).toHaveCount(2);
+  await expect(page.getByTestId("uncounted-line").filter({ hasText: /black beans/ })).toContainText("counts 2 packs of 540 ml");
+  await expect(page.getByTestId("uncounted-line").filter({ hasText: name })).toContainText("adds one to the list, size unknown");
+});

@@ -39,6 +39,7 @@ ordered, checkable tasks with the files they touch, the tests that prove them, a
 | [M31-move-used-expiry.md](M31-move-used-expiry.md) | Move, used, real expiry | M30 (M26, M3) | Owner request: Move to next period on the Plan and Grocery pages (with Undo), Used / threw out, Set the real date on an expired lot teaches the ingredient its shelf life, number boxes can be emptied (blank is 0), Supply's correction box readable on a phone |
 | [M32-in-plan-brands-amount.md](M32-in-plan-brands-amount.md) | Already in plan, brand form, one amount box | M31 | Owner request: recipes already in this or the next period's plan in their own section at the bottom of Recipes; Settings → Brands form above the list; Supply's correction box the same as Add to supply's |
 | [M33-used-in-plan.md](M33-used-in-plan.md) | Used in the plan | M32 (M26) | Owner request: an opened Supply item lists the planned recipes that use it (this period and the next); a grocery line opens, like a Supply row, to the recipes in its period's plan that use it |
+| [M34-uncounted-lines.md](M34-uncounted-lines.md) | No ingredient left off | M33 (M2, M3, M21) | Owner report: a planned Tater Tot casserole never put tater tots on the list. Required lines whose amount doesn't convert go on the list as the typical pack (and come off Supply at Done cooking); cup and piece weights for weight-only catalogue ingredients; the recipe page and editor flag such lines |
 
 ## How to use these plans
 

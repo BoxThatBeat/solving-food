@@ -174,7 +174,7 @@ describe("buildList", () => {
   });
 });
 
-describe("lines the list can't count (M31, R7.21)", () => {
+describe("lines the list can't count (M34, R7.23)", () => {
   const TOTS: GroceryIngredient = { id: "tots", name: "tater tots", category: "frozen", freeUse: false, allowedMeasures: ["weight"], canonicalUnit: "g", defaultPackAmount: 907, defaultPackMeasure: "weight" };
   const PASTE: GroceryIngredient = { id: "paste", name: "curry paste", category: "pantry", freeUse: false, allowedMeasures: ["weight"], canonicalUnit: "g" };
   const ings: Record<string, GroceryIngredient> = { ...ING, tots: TOTS, paste: PASTE };

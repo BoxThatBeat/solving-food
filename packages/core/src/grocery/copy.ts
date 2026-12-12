@@ -35,7 +35,7 @@ export function formatCanonical(amount: number, unit: string, unitWeightG?: numb
 
 /** One clipboard line: "- Mutti Polpa, 400 g × 2", "- Baby spinach, 140 g", "- Bananas × 1". */
 export function copyLine(it: GroceryItem): string {
-  // An unknown amount with no pack size (M31): one of whatever it's sold in.
+  // An unknown amount with no pack size (M34): one of whatever it's sold in.
   if (it.freeText || (it.amountUnknown && !(it.amount > 0))) return `- ${it.productName} × ${it.packs}`;
   if (it.packLabel) return `- ${it.productName}, ${it.packLabel} × ${it.packs}`;
   if (it.measure === "count") return `- ${it.productName} × ${formatQuantity(Math.max(1, it.amount))}`;

@@ -24,6 +24,10 @@ import {
   renderStepText,
   taxonomyLabel,
   tracksLeftovers,
+  assumedPacks,
+  formatQuantity,
+  packLabel,
+  toCanonical,
   unitDef,
   unitLabel,
   UNITS,
@@ -821,6 +825,17 @@ function ChipList({ label, hint, values, onChange, suggestions = [] }: { label: 
   );
 }
 
+/** M34 (R7.23): why the grocery list can't count a line and what it buys instead. */
+function uncountedMessage(ing: IngredientEntry, measure: string, amount: number): string {
+  const unit = measure === "count" ? "pieces" : unitLabel(measure, amount) || measure;
+  const packs = assumedPacks({ amount, measure }, ing);
+  const what =
+    packs === null || !ing.defaultPackAmount || !ing.defaultPackMeasure
+      ? "it adds one to the list, size unknown"
+      : `it counts ${formatQuantity(packs)} pack${packs === 1 ? "" : "s"} of ${packLabel(ing.defaultPackAmount, ing.defaultPackMeasure)}`;
+  return `The grocery list can't weigh “${unit}” of ${ing.name}, so ${what}. Use a weight, or give the ingredient the conversion.`;
+}
+
 function measureOptions(i: IngredientEntry | undefined, current: string): string[] {
   const kinds = i ? enterableMeasures(i) : (["weight", "volume", "count"] as const);
   const opts: string[] = [];
@@ -856,6 +871,10 @@ function IngredientLine({
   const opts = measureOptions(ing, v?.measure ?? "");
   const allowedNow = ing ? measureOptions(ing, "") : opts;
   const mismatch = !!ing && !!v?.measure && !allowedNow.includes(v.measure);
+  // M34 (R7.23): a required amount the grocery list can't count, and what the list does instead.
+  const amount = Number(v?.amount);
+  const counts = !!ing && !!v?.measure && amount > 0 ? toCanonical(amount, v.measure, ing).ok : null;
+  const uncounted = counts === false && !v?.optional && unitDef(v?.measure ?? "").kind !== "vague";
   const set = (k: "ingredientId" | "displayText" | "measure", value: string) => setValue(`ingredients.${index}.${k}`, value, { shouldDirty: true, shouldValidate: k === "ingredientId" });
   return (
     <li className="flex flex-col gap-2 rounded-ui border-2 border-line bg-pg p-2.5">
@@ -891,7 +910,16 @@ function IngredientLine({
               <input type="checkbox" {...register(`ingredients.${index}.optional`)} className="size-4 accent-[var(--ink)]" /> Optional
             </label>
           </div>
-          {mismatch ? <span className="text-xs font-bold">This ingredient doesn&apos;t convert from “{v?.measure}” yet. Pick another unit or add the conversion to the ingredient.</span> : null}
+          {uncounted && ing ? (
+            <span className="text-xs font-bold" data-testid="uncounted-line">
+              {uncountedMessage(ing, v?.measure ?? "", amount)}{" "}
+              <Link to="/ingredients/$id" params={{ id: ing.id }} className="text-ink underline">
+                Edit ingredient
+              </Link>
+            </span>
+          ) : mismatch && counts !== true ? (
+            <span className="text-xs font-bold">This ingredient doesn&apos;t convert from “{v?.measure}” yet. Pick another unit or add the conversion to the ingredient.</span>
+          ) : null}
           {ing?.needsReview ? (
             <span className="text-xs font-bold text-sub">
               {ing.name} needs review (missing conversions or protein).{" "}

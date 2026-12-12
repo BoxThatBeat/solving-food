@@ -1,6 +1,6 @@
 # Solving Food — Technical Specification
 
-> Status: Draft v0.6 · Companion to `PRODUCT_REQUIREMENTS.md` (v0.5) · Last updated: 2026-10-10 (M3)
+> Status: Draft v0.6 · Companion to `PRODUCT_REQUIREMENTS.md` (v0.20) · Last updated: 2026-12-12 (M34)
 
 ---
 
@@ -348,6 +348,8 @@ households/{hid}                 name, createdBy, periodDays, budgetCents, curre
                                           packs, productName, storeId, estPriceCents, priceSource?,
                                           source: plan|manual|cadence|staple, checked, checkedBy?,
                                           removed?,                                              // M17: taken off with its ×
+                                          amountUnknown?,                                        // M34: a recipe amount that
+                                                                                                 // doesn't convert (R7.23)
                                           receivedAmount?, receivedIngredientId?,                  // set on receiving (M3)
                                           paidCents? } }                                           // M25: line total paid
                                  // received lists also have receivedBy and receivedCents (estimated cost of what arrived:
@@ -822,6 +824,7 @@ One household switch, `settings.nutrition` (absent = on), Settings → Nutrition
 ```
 needs     = Σ requirements of planned, uncooked items (scaled by servings), excluding free-use ingredients
             + Σ side.portion × item.servings over each planned item's sides (M6, R7.11; free-use sides skipped)
+            + Σ assumed amounts of required lines that don't convert (M34, R7.23; below)
 incoming  = Σ amounts on this household's grocery lists with status "ordered" (copied, not yet received)
 shortfall = max(0, needs − unexpired supply − incoming)
 packSize  = brandMapping.packAmount ?? ingredient.defaultPackAmount ?? shortfall   // no rounding if unknown
@@ -829,6 +832,27 @@ packs     = ceil(shortfall / packSize)
 + manual items + staple lines (M10: staples that are due and not on a list; §8 "Staples on the list")
 → store: brandMapping.storeId → ingredient sourcing rule → category sourcing rule → household default store
 ```
+
+**Lines that don't convert (M34, R7.23):** a recipe line's `canonicalAmount` is 0 when it is vague *or* when its
+amount doesn't convert (a container word, "1 bag"; a volume with no `densityGPerMl`; a count with no `unitWeightG`).
+Until M34 the builder skipped both, so a required "4 cups tater tots" never reached the list. `isUncounted(line)` tells
+them apart: not optional, `canonicalAmount` 0, an `amount` > 0 as written and a measure that isn't vague (summary lines,
+which have no `amount`, never are). `needsFor` counts such a line at `assumedAmount` = `assumedPacks` × the
+ingredient's typical pack (`defaultPackAmount`, canonical): the line's own amount for a container ("2 cans" → 2
+packs), else 1, × the item's scale. Because `mealRequirements` is `needsFor`, `finishCooking` deducts the same amount
+(R9.3), so the bought pack doesn't sit in Supply and cover the next week's line. `uncountedFor(items)` marks those
+ingredients `pack`, or `some` when the ingredient has no typical pack: then nothing is assumed, and `lineFor(…,
+{ unknown: "some" })` lists it whenever Supply + incoming don't exceed the counted need, as one brand-mapped pack or as
+one line of `amount` 0, no price (`copyLine`: `- <product> × 1`). Every such line has `amountUnknown: true` (the
+Grocery page: "recipe amount has no weight → 1 × 907 g"). An ordered `amountUnknown` line of no amount counts as
+`SOME_INCOMING` (1 mg) so the draft doesn't list it again while it's on its way. `itemCosts` and `addedCost` pass
+`uncountedFor` to `costOfNeeds`, so item costs still sum to the total; `marginalCostFn` (the optimiser) reads canonical
+snapshot lines and leaves them out. The recipe page hints "no weight · grocery list counts N packs" on such a line
+(signed in) and the editor explains it with a link to the ingredient (`toCanonical` on the form's amount and unit).
+The catalogue (M34) gives 23 weight-only ingredients a `densityGPerMl` or `unitWeightG` (tater tots 0.5 g/ml and 9 g,
+ground meats 0.95 g/ml, roasts and steaks one piece = their pack); the `ingredientRecipes` trigger recomputes the
+recipes that use them on upload. Six stay weight-only on purpose (four long pastas, rice noodles, garlic bread: no
+honest cup or piece weight).
 
 Regenerating keeps manual items, checked-off state, and removed lines (M17; the Regenerate button puts removed lines back). The list is a Firestore document, so every member sees ticks live, which matters at Costco.
 
@@ -1843,6 +1867,7 @@ Besides the weekly scheduled backup of the whole database (M22, above; restoring
 | M31 | Move, used, real expiry | Move to next period on the Plan page (uncooked meals and eating out) and the Grocery page (with the draft's lines, `moveDraft`), one transaction with Undo; **Used / threw out** replaces Threw it out (the same `discard`); **Set the real date** on an expired lot (`learnExpiry`: the ingredient learns its shelf life, the household's lots re-estimate); number boxes can be emptied, blank is 0 (`numberOrZero`); Supply's correction box on its own row with Apply on a phone. Plan: `Planning/M31-move-used-expiry.md` |
 | M32 | Already in plan, brand form, one amount box | Recipes in this or the next period's plan in their own **Already in plan** section at the bottom of Recipes (`splitInPlan`, `recipeIdsInPlan`); Settings → Brands form above the list; Supply's correction uses Add to supply's `<AmountEntry>`. Plan: `Planning/M32-in-plan-brands-amount.md` |
 | M33 | Used in the plan | An opened Supply item and an opened grocery line list the planned recipes that use the ingredient, with the amount each needs (`usesFor`, `usePlanUses`, `<UsedInPlan>`); Supply shows this period and the next, a grocery list its own period. |
+| M34 | No ingredient left off | Required lines whose amount doesn't convert counted at an assumed pack (`isUncounted`, `assumedPacks`, `uncountedFor`, `amountUnknown` lines, deducted at Done cooking); cup and piece weights for 23 weight-only catalogue ingredients; the recipe page and editor flag such lines (R7.23) |
 
 Each milestone is done only when the Playwright specs for its requirements (§14.1) pass in CI across the project matrix. The detailed, task-level plan for each milestone lives in `Planning/`.
 

@@ -9,7 +9,7 @@ import { activeExpiry, isExpired, type LedgerLot } from "./ledger";
 import { DAY_MS, EPS } from "./math";
 import { findSwaps, type Swap } from "./substitutions";
 
-/** Free-use, and (M31) the conversions and typical pack an uncounted line's assumed amount needs. */
+/** Free-use, and (M34) the conversions and typical pack an uncounted line's assumed amount needs. */
 export type IngredientsOf = (id: string) => NeedsIngredient | undefined;
 export type RecipesOf = BuildContext["recipes"];
 

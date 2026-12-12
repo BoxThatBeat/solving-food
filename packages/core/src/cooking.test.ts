@@ -95,7 +95,7 @@ describe("cooking", () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ chicken: 600, spinach: 140, fries: 600 });
   });
-  it("M31 (R7.21): a line that didn't convert is deducted at its assumed amount: containers × the typical pack, else one pack", () => {
+  it("M34 (R7.23): a line that didn't convert is deducted at its assumed amount: containers × the typical pack, else one pack", () => {
     const recipes = new Map([
       ["bake", { servings: 4, ingredients: [
         { ingredientId: "tots", canonicalAmount: 0, optional: false, amount: 4, measure: "cup" },
