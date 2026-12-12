@@ -343,8 +343,10 @@
     "aliases": ["lox", "cold smoked salmon", "sliced smoked salmon"],
     "category": "fish",
     "defaultLocation": "fridge",
-    "allowedMeasures": ["weight"],
+    "allowedMeasures": ["weight", "volume", "count"],
     "canonicalUnit": "g",
+    "densityGPerMl": 0.57,
+    "unitWeightG": 28,
     "proteinPer100g": 18.3,
     "fibrePer100g": 0,
     "nutrients": {

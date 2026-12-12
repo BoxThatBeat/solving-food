@@ -2311,8 +2311,9 @@
     "aliases": ["corn tortilla chips", "nacho chips", "corn chips"],
     "category": "pantry",
     "defaultLocation": "pantry",
-    "allowedMeasures": ["weight"],
+    "allowedMeasures": ["weight", "volume"],
     "canonicalUnit": "g",
+    "densityGPerMl": 0.25,
     "proteinPer100g": 7,
     "fibrePer100g": 5.3,
     "nutrients": {
@@ -2348,8 +2349,9 @@
     "aliases": ["chips", "plain potato chips"],
     "category": "pantry",
     "defaultLocation": "pantry",
-    "allowedMeasures": ["weight"],
+    "allowedMeasures": ["weight", "volume"],
     "canonicalUnit": "g",
+    "densityGPerMl": 0.25,
     "proteinPer100g": 6.6,
     "fibrePer100g": 4.4,
     "nutrients": {

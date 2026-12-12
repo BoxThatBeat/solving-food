@@ -622,8 +622,9 @@
     "aliases": ["fresh pizza dough", "refrigerated pizza dough", "store-bought pizza dough"],
     "category": "bakery",
     "defaultLocation": "fridge",
-    "allowedMeasures": ["weight"],
+    "allowedMeasures": ["weight", "count"],
     "canonicalUnit": "g",
+    "unitWeightG": 454,
     "proteinPer100g": 7.7,
     "fibrePer100g": 1.6,
     "nutrients": {

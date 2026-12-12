@@ -1083,8 +1083,10 @@
     "aliases": ["brie", "camembert"],
     "category": "dairy",
     "defaultLocation": "fridge",
-    "allowedMeasures": ["weight"],
+    "allowedMeasures": ["weight", "volume", "count"],
     "canonicalUnit": "g",
+    "densityGPerMl": 0.61,
+    "unitWeightG": 200,
     "proteinPer100g": 20.8,
     "fibrePer100g": 0,
     "nutrients": {
